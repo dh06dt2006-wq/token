@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+  <title>FPT Chat</title>
+  <meta name="theme-color" content="#F5F4EE" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#262624" media="(prefers-color-scheme: dark)" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="FPT Chat" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icons/icon-180.png" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Sidebar -->
+    <aside id="sidebar" aria-label="Lịch sử trò chuyện">
+      <div class="sb-head">
+        <span class="brand"><img src="icons/icon.svg" alt="" width="24" height="24" /> FPT Chat</span>
+        <button class="icon-btn" id="closeSidebar" aria-label="Đóng">
+          <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <button class="new-chat" id="newChatSb">
+        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg> Cuộc trò chuyện mới
+      </button>
+      <input id="search" class="search" type="search" placeholder="Tìm kiếm…" />
+      <div class="sb-label">Gần đây</div>
+      <nav id="convList"></nav>
+      <div class="sb-foot">
+        <button class="sb-settings" id="openSettings">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+          Cài đặt
+        </button>
+      </div>
+    </aside>
+    <div id="scrim" hidden></div>
+
+    <!-- Main -->
+    <main id="main">
+      <header id="topbar">
+        <button class="icon-btn" id="openSidebar" aria-label="Menu">
+          <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+        </button>
+        <button id="modelBtn" class="model-btn" aria-haspopup="listbox">
+          <span id="modelName">Chọn model</span>
+          <svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <button class="icon-btn" id="newChat" aria-label="Cuộc trò chuyện mới">
+          <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+        </button>
+      </header>
+
+      <section id="chat" aria-live="polite">
+        <div id="welcome">
+          <img src="icons/icon.svg" alt="" class="welcome-logo" />
+          <h1 id="greeting">Xin chào!</h1>
+          <p class="muted">Hôm nay mình có thể giúp gì cho bạn?</p>
+          <div class="suggestions">
+            <button data-p="Giải thích khái niệm Machine Learning cho người mới bắt đầu">💡 Giải thích Machine Learning</button>
+            <button data-p="Viết một hàm Python kiểm tra số nguyên tố, có giải thích">🐍 Viết code Python</button>
+            <button data-p="Lên kế hoạch du lịch Đà Nẵng 3 ngày 2 đêm tiết kiệm">✈️ Lên kế hoạch du lịch</button>
+            <button data-p="Dịch sang tiếng Anh tự nhiên: 'Rất vui được hợp tác với anh chị'">🌐 Dịch thuật</button>
+          </div>
+        </div>
+        <div id="messages"></div>
+      </section>
+
+      <footer id="composer">
+        <div id="attachments" hidden></div>
+        <div class="composer-box">
+          <textarea id="input" rows="1" placeholder="Nhắn tin cho FPT Chat…" enterkeyhint="enter"></textarea>
+          <div class="composer-row">
+            <label class="icon-btn" aria-label="Đính kèm ảnh" title="Đính kèm ảnh">
+              <input type="file" id="fileInput" accept="image/*" multiple hidden />
+              <svg viewBox="0 0 24 24"><path d="M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg>
+            </label>
+            <span class="model-chip" id="modelChip"></span>
+            <button id="sendBtn" class="send-btn" aria-label="Gửi" disabled>
+              <svg class="i-send" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+              <svg class="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/></svg>
+            </button>
+          </div>
+        </div>
+        <p class="disclaimer">AI có thể mắc lỗi. Hãy kiểm tra lại thông tin quan trọng.</p>
+      </footer>
+    </main>
+  </div>
+
+  <!-- Model sheet -->
+  <dialog id="modelSheet" class="sheet">
+    <div class="sheet-grip"></div>
+    <h2>Chọn model</h2>
+    <input id="modelFilter" class="search" type="search" placeholder="Lọc model…" />
+    <div id="modelList" role="listbox"></div>
+    <div class="row">
+      <input id="customModel" class="field" placeholder="Hoặc nhập tên model…" />
+      <button class="btn" id="useCustomModel">Dùng</button>
+    </div>
+    <button class="btn ghost full" id="reloadModels">↻ Tải lại danh sách model</button>
+  </dialog>
+
+  <!-- Settings sheet -->
+  <dialog id="settingsSheet" class="sheet">
+    <div class="sheet-grip"></div>
+    <h2>Cài đặt</h2>
+    <form id="settingsForm" method="dialog">
+      <label>API Key
+        <div class="row">
+          <input id="sKey" class="field" type="password" autocomplete="off" placeholder="sk-…" />
+          <button type="button" class="btn ghost" id="toggleKey">Hiện</button>
+        </div>
+        <small class="muted">Chỉ lưu trên máy này (localStorage), không gửi đi đâu ngoài API.</small>
+      </label>
+      <label>Base URL
+        <input id="sBase" class="field" type="url" placeholder="https://token-api.fpt.ai/v1" />
+        <small class="muted">Nếu trình duyệt báo lỗi CORS, đổi sang URL của proxy (xem README).</small>
+      </label>
+      <label>System prompt
+        <textarea id="sSystem" class="field" rows="4" placeholder="Bạn là một trợ lý hữu ích, trả lời bằng tiếng Việt."></textarea>
+      </label>
+      <div class="grid2">
+        <label>Temperature <output id="tempOut"></output>
+          <input id="sTemp" type="range" min="0" max="2" step="0.1" />
+        </label>
+        <label>Max tokens
+          <input id="sMax" class="field" type="number" min="1" placeholder="mặc định" />
+        </label>
+      </div>
+      <label class="check"><input type="checkbox" id="sEnter" /> Nhấn Enter để gửi</label>
+      <div class="row">
+        <button type="button" class="btn ghost" id="testConn">Kiểm tra kết nối</button>
+        <button type="submit" class="btn primary" id="saveSettings">Lưu</button>
+      </div>
+      <p id="testResult" class="muted"></p>
+      <hr />
+      <div class="row">
+        <button type="button" class="btn ghost" id="exportData">Xuất dữ liệu</button>
+        <button type="button" class="btn danger" id="clearAll">Xoá tất cả</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" role="status"></div>
+  <script src="app.js" type="module"></script>
+</body>
+</html>
