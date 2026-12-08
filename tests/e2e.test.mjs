@@ -227,3 +227,32 @@ test("settings: saved API key is shown masked and kept unless replaced", () => w
   await page.click(".settings button[type=submit]");
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("fptchat.settings")).apiKey), "sk-new-key-0000");
 }));
+
+test("office files: xlsx write/read round trip, docx text, xlsx attachment", () => withApp({}, async ({ page, log }) => {
+  const r = await page.evaluate(async () => {
+    const { writeXlsx, readXlsx, zip, docxText } = await import("/js/features/sheets.js");
+    const blob = writeXlsx([{ name: "Doanh thu", rows: [["Tháng", "Tiền"], ["Một", 1500000], ["Hai", 2500000.5], ["Tổng", "=SUM(B2:B3)"]] }]);
+    const sheets = await readXlsx(blob);
+    const doc = zip({ "word/document.xml": '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Hợp đồng</w:t></w:r></w:p><w:p><w:r><w:t>Điều 1</w:t></w:r></w:p></w:body></w:document>' });
+    return { sheets, doc: await docxText(doc), size: blob.size };
+  });
+  assert.equal(r.sheets[0].name, "Doanh thu");
+  assert.deepEqual(r.sheets[0].rows.slice(0, 3), [["Tháng", "Tiền"], ["Một", 1500000], ["Hai", 2500000.5]]);
+  assert.equal(r.doc, "Hợp đồng\nĐiều 1");
+  // Attach an .xlsx: its cells reach the model as text.
+  const bytes = await page.evaluate(async () => {
+    const { writeXlsx } = await import("/js/features/sheets.js");
+    return [...new Uint8Array(await writeXlsx([{ name: "S", rows: [["Mã", "SL"], ["A01", 7]] }]).arrayBuffer())];
+  });
+  await page.setInputFiles("#fileInput", { name: "kho.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from(bytes) });
+  await sendMessage(page, "Đọc file");
+  const user = log.filter((b) => b.stream).at(-1).messages.at(-1).content;
+  assert.match(user, /A01,7/);
+}));
+
+test("workspace chip: menu offers folders where the browser can open them", () => withApp({}, async ({ page }) => {
+  await page.click("#wsBtn");
+  await page.waitForSelector(".menu-item:has-text('Không dùng workspace')");
+  // Chromium has showDirectoryPicker, so adding a folder is offered.
+  assert.equal(await page.locator(".menu-item:has-text('Thêm thư mục')").count(), 1);
+}));

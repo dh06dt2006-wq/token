@@ -20,6 +20,7 @@ if (process.env.FPTCHAT_USER_DATA) app.setPath("userData", process.env.FPTCHAT_U
 
 const store = require("./store");
 const tasks = require("./tasks");
+const fsops = require("./fsops");
 
 protocol.registerSchemesAsPrivileged([
   { scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
@@ -193,6 +194,24 @@ async function handle(msg, sender) {
       return true;
     case "takeResults":
       return tasks.takeResults();
+    case "fsPick": {
+      const { canceled, filePaths } = process.env.FPTCHAT_PICK_DIR // tests can't click a native dialog
+        ? { canceled: false, filePaths: [process.env.FPTCHAT_PICK_DIR] }
+        : await dialog.showOpenDialog(owner, { title: "Chọn thư mục làm workspace", properties: ["openDirectory", "createDirectory"] });
+      if (canceled || !filePaths[0]) return null;
+      const dir = path.resolve(filePaths[0]);
+      const roots = new Set(store.getConfig().workspaces || []);
+      roots.add(dir);
+      store.setConfig({ workspaces: [...roots] });
+      return { ref: dir, name: path.basename(dir) || dir, path: dir };
+    }
+    case "fsForget":
+      store.setConfig({ workspaces: (store.getConfig().workspaces || []).filter((r) => r !== msg.ref) });
+      return true;
+    case "fs":
+      // Only folders the user picked in this app can be reached.
+      if (!(store.getConfig().workspaces || []).includes(msg.ref)) throw new Error("Workspace chưa được cấp quyền trên máy này");
+      return fsops.run(msg.ref, msg.op, msg);
     case "toggleLoginItem": {
       const on = !app.getLoginItemSettings().openAtLogin;
       app.setLoginItemSettings({ openAtLogin: on, args: ["--hidden"] });

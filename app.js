@@ -9,6 +9,7 @@ import { openSettings } from "./js/settings.js";
 import { openModelSheet, updateModelLabels, loadModels } from "./js/models.js";
 import { initArtifacts } from "./js/features/artifacts.js";
 import { initScheduler } from "./js/features/scheduler.js";
+import { initWorkspace } from "./js/features/workspace.js";
 import { renderAttachments } from "./js/features/files.js";
 
 function setGreeting() {
@@ -46,6 +47,7 @@ async function boot() {
   else newChat();
   renderSidebar();
   initScheduler();
+  initWorkspace();
   loadEnhancers();
 
   if (!settings.apiKey) setTimeout(openSettings, 300);

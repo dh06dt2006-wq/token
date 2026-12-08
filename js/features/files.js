@@ -22,7 +22,7 @@ export function resizeImage(file, max = 1280) {
   });
 }
 
-async function pdfText(file) {
+export async function pdfText(file) {
   const base = new URL("../../vendor/pdfjs/", import.meta.url).href;
   const pdfjs = await import(base + "pdf.min.mjs");
   pdfjs.GlobalWorkerOptions.workerSrc = base + "pdf.worker.min.mjs";
@@ -39,8 +39,10 @@ async function pdfText(file) {
 export async function readTextFile(file) {
   let text;
   if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) text = await pdfText(file);
+  else if (/\.(xlsx|xlsm)$/i.test(file.name)) text = await (await import("./sheets.js")).spreadsheetText(file);
+  else if (/\.docx$/i.test(file.name)) text = await (await import("./sheets.js")).docxText(file);
   else if (file.type.startsWith("text/") || TEXT_EXT.test(file.name) || file.type === "application/json") text = await file.text();
-  else throw new Error(`Chưa hỗ trợ loại file “${file.name}” (hỗ trợ: ảnh, PDF, văn bản, code, CSV, JSON).`);
+  else throw new Error(`Chưa hỗ trợ loại file “${file.name}” (hỗ trợ: ảnh, PDF, Word, Excel, văn bản, code, CSV, JSON).`);
   if (text.length > MAX_CHARS) {
     toast(`“${file.name}” quá dài, chỉ lấy ${fmtNum(MAX_CHARS)} ký tự đầu.`);
     text = text.slice(0, MAX_CHARS);

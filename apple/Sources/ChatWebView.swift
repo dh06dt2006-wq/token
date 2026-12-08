@@ -130,6 +130,34 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
             reply(true, nil)
         case "takeResults":
             reply(TaskRunner.shared.takeResults(), nil)
+        case "fsPick":
+            let finish: (URL?) -> Void = { url in
+                guard let url else { return reply(NSNull(), nil) }
+                do {
+                    let ref = try WorkspaceStore.remember(url)
+                    reply(["ref": ref, "name": url.lastPathComponent, "path": url.path], nil)
+                } catch {
+                    reply(nil, error.localizedDescription)
+                }
+            }
+            #if os(iOS)
+            FolderPicker.shared.pick(from: topViewController(), finish)
+            #else
+            FolderPicker.shared.pick(from: webView?.window, finish)
+            #endif
+        case "fsForget":
+            WorkspaceStore.forget(body["ref"] as? String ?? "")
+            reply(true, nil)
+        case "fs":
+            let ref = body["ref"] as? String ?? "", op = body["op"] as? String ?? ""
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    let result = try WorkspaceFS.run(ref: ref, op: op, args: body)
+                    DispatchQueue.main.async { reply(result, nil) }
+                } catch {
+                    DispatchQueue.main.async { reply(nil, error.localizedDescription) }
+                }
+            }
         case "toggleLoginItem":
             #if os(macOS)
             reply(MacSupport.toggleLoginItem(), nil)

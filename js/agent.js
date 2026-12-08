@@ -7,6 +7,7 @@ import { withFiles } from "./features/files.js";
 import { projectPrompt } from "./features/projects.js";
 import { currentStyle } from "./features/styles.js";
 import { memoryPrompt } from "./features/memory.js";
+import { findWorkspace, workspacePrompt } from "./features/workspace.js";
 
 const MAX_TOOL_ROUNDS = 6;
 
@@ -23,6 +24,8 @@ export function composeSystem(conv) {
   if (conv?.projectId) parts.push(projectPrompt(conv.projectId));
   const style = currentStyle();
   if (style.prompt) parts.push("Phong cách trả lời: " + style.prompt);
+  const ws = workspacePrompt(findWorkspace(conv?.workspaceId));
+  if (ws) parts.push(ws);
   const mem = memoryPrompt();
   if (mem) parts.push(mem);
   parts.push("Hôm nay là " + new Date().toLocaleDateString("vi-VN", { weekday: "long", year: "numeric", month: "long", day: "numeric" }) + ".");
@@ -51,9 +54,10 @@ export function buildMessages(conv, upTo) {
  * Generate into assistant node `node` (mutated as it streams; call onUpdate to repaint).
  * Handles tool calls in a loop, then fills node.content / reasoning / steps / sources / usage.
  */
-export async function generate({ messages, model, node, signal, onUpdate, useTools = settings.toolsOn, joiner = "\n\n" }) {
-  let tools = useTools && getCap(model, "tools") !== false ? toolSchemas() : null;
-  const ctx = { sources: node.sources || [], images: node.images || [], signal };
+export async function generate({ messages, model, node, signal, onUpdate, useTools = settings.toolsOn, joiner = "\n\n", conv }) {
+  const opts = { workspace: findWorkspace(conv?.workspaceId), conv };
+  let tools = useTools && getCap(model, "tools") !== false ? toolSchemas(opts) : null;
+  const ctx = { sources: node.sources || [], images: node.images || [], signal, ...opts };
   node.steps ||= [];
   const convo = [...messages];
   const t0 = performance.now();

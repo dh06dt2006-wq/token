@@ -72,6 +72,9 @@ targets:
         NSMicrophoneUsageDescription: Dùng micro để nhập tin nhắn bằng giọng nói.
         NSSpeechRecognitionUsageDescription: Chuyển giọng nói của bạn thành văn bản.
         NSFaceIDUsageDescription: Dùng Face ID để mở khoá FPT Chat.
+        # The app's own folder shows up in the Files app (On My iPhone → FPT Chat), handy as a workspace.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
         CFBundleURLTypes:
           - CFBundleURLName: com.local.fptchat
             CFBundleURLSchemes: [fptchat-app]

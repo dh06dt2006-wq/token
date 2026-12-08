@@ -3,7 +3,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,7 +13,7 @@ const require = createRequire(import.meta.url);
 const { _electron } = require("playwright");
 const DESKTOP = fileURLToPath(new URL("../desktop", import.meta.url));
 
-let api, apiUrl, app, page, userData;
+let api, apiUrl, app, page, userData, wsDir;
 const seen = []; // requests the mock API received
 const errors = [];
 
@@ -37,6 +37,15 @@ function startMockApi() {
           return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ choices: [{ message: { content }, finish_reason: "stop" }] }));
         }
         res.writeHead(200, { "Content-Type": "text/event-stream" });
+        const lastUser = [...j.messages].reverse().find((m) => m.role === "user")?.content || "";
+        if (String(lastUser).includes("WSTEST")) {
+          // Workspace tool loop: search → edit → answer
+          const toolMsgs = j.messages.filter((m) => m.role === "tool");
+          const call = (name, args) => `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id: "c" + toolMsgs.length, type: "function", function: { name, arguments: JSON.stringify(args) } }] } }] })}\n\ndata: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "tool_calls" }] })}\n\ndata: [DONE]\n\n`;
+          if (toolMsgs.length === 0) return res.end(call("ws_search", { query: "todo: fix" }));
+          if (toolMsgs.length === 1) return res.end(call("ws_edit_file", { path: JSON.parse(toolMsgs[0].content).matches[0].path, old_text: "TODO: fix", new_text: "DONE" }));
+          return res.end(`data: ${JSON.stringify({ choices: [{ delta: { content: "Đã sửa xong." }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
+        }
         for (const piece of ["Xin ", "chào ", "từ ", "**Windows**"]) {
           res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: piece } }] })}\n\n`);
           await new Promise((r) => setTimeout(r, 40)); // arrives in pieces: proves streaming through the proxy
@@ -55,10 +64,14 @@ before(async () => {
   apiUrl = `http://127.0.0.1:${api.address().port}/v1`;
   userData = mkdtempSync(join(tmpdir(), "fptchat-desktop-"));
   writeFileSync(join(userData, "secrets.json"), JSON.stringify({ apiKey: { plain: "sk-win" } }));
+  wsDir = mkdtempSync(join(tmpdir(), "fptchat-ws-"));
+  mkdirSync(join(wsDir, "src"));
+  writeFileSync(join(wsDir, "src", "app.js"), "console.log(1);\n// TODO: fix this\n");
+  writeFileSync(join(wsDir, "notes.txt"), "ghi chú");
   app = await _electron.launch({
     executablePath: createRequire(join(DESKTOP, "package.json"))("electron"),
     args: [DESKTOP, "--no-sandbox"],
-    env: { ...process.env, FPTCHAT_USER_DATA: userData, FPTCHAT_TEST: "1", FPTCHAT_ALLOW_MULTI: "1" },
+    env: { ...process.env, FPTCHAT_USER_DATA: userData, FPTCHAT_TEST: "1", FPTCHAT_ALLOW_MULTI: "1", FPTCHAT_PICK_DIR: wsDir },
   });
   // The first load may already have saved default settings, so merge instead of "set if missing".
   await app.context().addInitScript((base) => {
@@ -75,6 +88,7 @@ after(async () => {
   await app?.close();
   api?.close();
   if (userData) rmSync(userData, { recursive: true, force: true });
+  if (wsDir) rmSync(wsDir, { recursive: true, force: true });
 });
 
 test("loads from fptchat:// and detects the Windows shell", async () => {
@@ -141,6 +155,32 @@ test("scheduled tasks run in the main process and the result lands in the task's
     return null;
   });
   assert.equal(content, "Kết quả tác vụ nền", "API calls: " + seen.map((r) => r.path).join(", "));
+});
+
+test("workspace: pick a folder, the AI searches and edits a file in it (with confirmation)", async () => {
+  await page.evaluate(async () => (await import("/js/chat.js")).newChat());
+  await page.click("#wsBtn");
+  await page.click(".menu-item:has-text('Thêm thư mục')");
+  await page.waitForFunction(() => document.querySelector("#wsBtn span").textContent.startsWith("fptchat-ws-"));
+  const confirms = [];
+  const onDialog = (d) => { confirms.push(d.message()); d.accept(); };
+  page.on("dialog", onDialog);
+  await page.fill("#input", "WSTEST sửa TODO");
+  await page.click("#sendBtn");
+  await page.waitForFunction(() => /Đã sửa xong/.test(document.querySelector(".msg.assistant:last-child .content")?.innerText || ""), null, { timeout: 15000 });
+  page.off("dialog", onDialog);
+  assert.equal(readFileSync(join(wsDir, "src", "app.js"), "utf8"), "console.log(1);\n// DONE this\n");
+  assert.match(confirms[0], /src\/app\.js/);
+  // The workspace is attached to this conversation and described in the system prompt.
+  const sys = JSON.parse(seen.filter((r) => r.body.includes("WSTEST") && r.body.includes("\"stream\":true")).at(-1).body).messages[0].content;
+  assert.match(sys, /workspace “fptchat-ws-/);
+  // Paths outside the workspace are refused.
+  const err = await page.evaluate(async () => {
+    const { native } = await import("/js/native.js");
+    const { allWorkspaces } = await import("/js/features/workspace.js");
+    return native("fs", { ref: allWorkspaces()[0].ref, op: "readBytes", path: "../secrets.json" }).then(() => "read!", (e) => e.message);
+  });
+  assert.match(err, /\.\./);
 });
 
 test("no page errors", () => {

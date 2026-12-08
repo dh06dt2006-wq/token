@@ -3,6 +3,7 @@ import { settings } from "./state.js";
 import { proxyFetch, generateImage } from "./api.js";
 import { NATIVE } from "./native.js";
 import { addMemory } from "./features/memory.js";
+import { WORKSPACE_TOOLS } from "./features/workspace.js";
 
 const MATH = {
   sqrt: Math.sqrt, cbrt: Math.cbrt, abs: Math.abs, round: Math.round, floor: Math.floor, ceil: Math.ceil,
@@ -149,9 +150,12 @@ export const TOOLS = {
   },
 };
 
-export function toolSchemas() {
+for (const [name, t] of Object.entries(WORKSPACE_TOOLS)) TOOLS[name] = { ...t, enabled: (o) => !!o?.workspace };
+
+/** Tools offered for this turn. `opts` = { workspace, … } of the conversation. */
+export function toolSchemas(opts = {}) {
   return Object.entries(TOOLS)
-    .filter(([, t]) => !t.enabled || t.enabled())
+    .filter(([, t]) => !t.enabled || t.enabled(opts))
     .map(([name, t]) => ({ type: "function", function: { name, ...t.schema } }));
 }
 

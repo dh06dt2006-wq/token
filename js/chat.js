@@ -16,6 +16,7 @@ import { initSlashMenu } from "./features/prompts.js";
 import { generateImage } from "./api.js";
 import { openTaskEditor } from "./features/scheduler.js";
 import { openModelSheet, updateModelLabels } from "./models.js";
+import { findWorkspace } from "./features/workspace.js";
 
 const els = new Map(); // node id -> message element (for streaming repaints)
 const emit = (name) => document.dispatchEvent(new Event(name));
@@ -52,7 +53,7 @@ export function openConv(id) {
 function ensureConv(text) {
   if (state.current) return state.current;
   const project = findProject(state.projectId);
-  const conv = newConv({ title: (text || "Cuộc trò chuyện mới").slice(0, 60), projectId: project?.id || null, model: settings.model });
+  const conv = newConv({ title: (text || "Cuộc trò chuyện mới").slice(0, 60), projectId: project?.id || null, model: settings.model, workspaceId: findWorkspace(settings.workspaceId)?.id || null });
   put("convs", conv);
   state.current = conv;
   history.replaceState(null, "", "#" + conv.id);
@@ -332,7 +333,7 @@ export async function runAssistant(conv, userNode, models = [settings.model], { 
   const messages = buildMessages(conv, userNode);
   await Promise.all(nodes.map(async (n) => {
     try {
-      await generate({ messages, model: n.model, node: n, signal: controller.signal, onUpdate: () => schedulePaint(n) });
+      await generate({ messages, model: n.model, node: n, signal: controller.signal, onUpdate: () => schedulePaint(n), conv });
     } catch (e) {
       if (e.name === "AbortError") n.stopped = true;
       else n.error = e instanceof TypeError ? `Không kết nối được tới API (${e.message}). Kiểm tra mạng, Base URL, hoặc lỗi CORS (xem README).` : e.message;
