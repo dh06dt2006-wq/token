@@ -1,0 +1,167 @@
+import Foundation
+import WebKit
+
+enum AppScheme {
+    static let name = "fptchat"
+    static let startURL = URL(string: "fptchat://app/index.html")!
+}
+
+/// Serves the bundled web app at fptchat://app/… and proxies API calls made to
+/// fptchat://app/__proxy__?u=<https url>&b=<body id> through URLSession.
+/// Going through native networking means the API's CORS policy does not matter,
+/// and responses are streamed back to the page chunk by chunk (for SSE streaming).
+final class AppSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionDataDelegate {
+    private lazy var session: URLSession = {
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 600
+        cfg.timeoutIntervalForResource = 3600
+        return URLSession(configuration: cfg, delegate: self, delegateQueue: .main)
+    }()
+
+    // All access happens on the main thread (WebKit calls the handler on main; session delegate queue is main).
+    private var sessionTaskFor: [ObjectIdentifier: URLSessionDataTask] = [:]
+    private var schemeTaskFor: [Int: WKURLSchemeTask] = [:]
+    private var stashedBodies: [String: Data] = [:]
+
+    /// Request bodies are handed over by JS via a script message first, because WebKit does
+    /// not reliably pass fetch() bodies to custom-scheme handlers.
+    func stash(body: String) -> String {
+        let id = UUID().uuidString
+        stashedBodies[id] = Data(body.utf8)
+        return id
+    }
+
+    // MARK: WKURLSchemeHandler
+
+    func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
+        guard let url = urlSchemeTask.request.url else {
+            respond(urlSchemeTask, status: 400, text: "Bad request")
+            return
+        }
+        if url.path == "/__proxy__" {
+            startProxy(urlSchemeTask, url: url)
+        } else {
+            serveFile(urlSchemeTask, url: url)
+        }
+    }
+
+    func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {
+        if let task = sessionTaskFor.removeValue(forKey: ObjectIdentifier(urlSchemeTask)) {
+            schemeTaskFor.removeValue(forKey: task.taskIdentifier)
+            task.cancel()
+        }
+    }
+
+    // MARK: Static files
+
+    private func serveFile(_ task: WKURLSchemeTask, url: URL) {
+        guard let root = Bundle.main.resourceURL?.standardizedFileURL else {
+            respond(task, status: 500, text: "No bundle")
+            return
+        }
+        var path = url.path
+        if path.isEmpty || path == "/" { path = "/index.html" }
+        let fileURL = root.appendingPathComponent(String(path.dropFirst())).standardizedFileURL
+        guard fileURL.path.hasPrefix(root.path), let data = try? Data(contentsOf: fileURL) else {
+            respond(task, status: 404, text: "Not found")
+            return
+        }
+        let headers = [
+            "Content-Type": Self.mimeType(for: fileURL.pathExtension),
+            "Content-Length": String(data.count),
+            "Cache-Control": "no-cache",
+        ]
+        task.didReceive(HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers)!)
+        task.didReceive(data)
+        task.didFinish()
+    }
+
+    private static func mimeType(for ext: String) -> String {
+        switch ext.lowercased() {
+        case "html": return "text/html; charset=utf-8"
+        case "js", "mjs": return "text/javascript; charset=utf-8"
+        case "css": return "text/css; charset=utf-8"
+        case "json", "webmanifest": return "application/json"
+        case "svg": return "image/svg+xml"
+        case "png": return "image/png"
+        case "jpg", "jpeg": return "image/jpeg"
+        default: return "application/octet-stream"
+        }
+    }
+
+    // MARK: API proxy
+
+    private func startProxy(_ task: WKURLSchemeTask, url: URL) {
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        guard let target = items.first(where: { $0.name == "u" })?.value,
+              let targetURL = URL(string: target),
+              targetURL.scheme?.lowercased() == "https"
+        else {
+            respond(task, status: 400, text: "Only https:// API URLs are allowed")
+            return
+        }
+        let original = task.request
+        var req = URLRequest(url: targetURL)
+        req.httpMethod = original.httpMethod ?? "GET"
+        for (key, value) in original.allHTTPHeaderFields ?? [:] {
+            let k = key.lowercased()
+            if k == "authorization" || k == "content-type" || k == "accept" {
+                req.setValue(value, forHTTPHeaderField: key)
+            }
+        }
+        if let bodyID = items.first(where: { $0.name == "b" })?.value {
+            req.httpBody = stashedBodies.removeValue(forKey: bodyID)
+        } else if let body = original.httpBody {
+            req.httpBody = body
+        }
+
+        let dataTask = session.dataTask(with: req)
+        sessionTaskFor[ObjectIdentifier(task)] = dataTask
+        schemeTaskFor[dataTask.taskIdentifier] = task
+        dataTask.resume()
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        guard let task = schemeTaskFor[dataTask.taskIdentifier], let pageURL = task.request.url else {
+            completionHandler(.cancel)
+            return
+        }
+        let http = response as? HTTPURLResponse
+        var headers: [String: String] = [:]
+        for (key, value) in http?.allHeaderFields ?? [:] {
+            guard let k = key as? String, let v = value as? String else { continue }
+            // URLSession already decoded the body, so these would be wrong for the page.
+            if ["content-encoding", "content-length", "transfer-encoding"].contains(k.lowercased()) { continue }
+            headers[k] = v
+        }
+        let out = HTTPURLResponse(url: pageURL, statusCode: http?.statusCode ?? 200,
+                                  httpVersion: "HTTP/1.1", headerFields: headers)!
+        task.didReceive(out)
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        schemeTaskFor[dataTask.taskIdentifier]?.didReceive(data)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let schemeTask = schemeTaskFor.removeValue(forKey: task.taskIdentifier) else { return }
+        sessionTaskFor.removeValue(forKey: ObjectIdentifier(schemeTask))
+        if let error {
+            schemeTask.didFailWithError(error)
+        } else {
+            schemeTask.didFinish()
+        }
+    }
+
+    // MARK: Helpers
+
+    private func respond(_ task: WKURLSchemeTask, status: Int, text: String) {
+        let url = task.request.url ?? AppScheme.startURL
+        let headers = ["Content-Type": "text/plain; charset=utf-8"]
+        task.didReceive(HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!)
+        task.didReceive(Data(text.utf8))
+        task.didFinish()
+    }
+}

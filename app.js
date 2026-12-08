@@ -2,6 +2,10 @@
 import { renderMarkdown, escapeHtml } from "./markdown.js";
 
 const DEFAULT_BASE = "https://token-api.fpt.ai/v1";
+// Running inside the native iOS/macOS app (apple/): pages are served from fptchat:// and
+// API calls go through the Swift side, so CORS does not apply.
+const NATIVE = location.protocol === "fptchat:";
+const nativeCall = (msg) => window.webkit.messageHandlers.native.postMessage(msg);
 const LS = { settings: "fptchat.settings", convs: "fptchat.convs", models: "fptchat.models" };
 
 const $ = (s) => document.querySelector(s);
@@ -62,7 +66,8 @@ function scrollToBottom(force) {
 }
 async function copyText(text, btn) {
   try {
-    await navigator.clipboard.writeText(text);
+    if (NATIVE) await nativeCall({ action: "copy", text });
+    else await navigator.clipboard.writeText(text);
   } catch {
     const ta = el("textarea");
     ta.value = text;
@@ -90,7 +95,7 @@ function updateModelLabels() {
 async function fetchModels(showToast) {
   if (!settings.apiKey) return;
   try {
-    const r = await fetch(apiUrl("/models"), { headers: { Authorization: `Bearer ${settings.apiKey}` } });
+    const r = await apiFetch("/models", { headers: { Authorization: `Bearer ${settings.apiKey}` } });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const j = await r.json();
     const list = (j.data || j.models || []).map((m) => (typeof m === "string" ? m : m.id)).filter(Boolean).sort();
@@ -279,6 +284,13 @@ function enhanceCodeCopy(e) {
 function apiUrl(path) {
   return (settings.baseUrl || DEFAULT_BASE).replace(/\/+$/, "") + path;
 }
+async function apiFetch(path, opts = {}) {
+  if (!NATIVE) return fetch(apiUrl(path), opts);
+  const { body, ...rest } = opts;
+  let url = "/__proxy__?u=" + encodeURIComponent(apiUrl(path));
+  if (body != null) url += "&b=" + encodeURIComponent(await nativeCall({ action: "stashBody", body }));
+  return fetch(url, rest);
+}
 function buildPayloadMessages(msgs) {
   const out = [];
   if (settings.system.trim()) out.push({ role: "system", content: settings.system.trim() });
@@ -316,7 +328,7 @@ async function streamCompletion(asstMsg, node) {
   const schedule = () => raf || (raf = requestAnimationFrame(paint));
 
   try {
-    const res = await fetch(apiUrl("/chat/completions"), {
+    const res = await apiFetch("/chat/completions", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${settings.apiKey}` },
       body: JSON.stringify(body),
@@ -374,6 +386,7 @@ async function streamCompletion(asstMsg, node) {
       let m = e.message || String(e);
       if (e instanceof TypeError) {
         m = "Không kết nối được tới API (" + m + ").\nCó thể do mạng, sai Base URL, hoặc trình duyệt chặn CORS — xem mục Proxy trong README.";
+        if (NATIVE) m = "Không kết nối được tới API (" + m + ").\nKiểm tra mạng và Base URL trong Cài đặt.";
       }
       asstMsg.error = m;
     }
@@ -603,21 +616,23 @@ $("#testConn").onclick = async () => {
   const out = $("#testResult");
   out.textContent = "Đang kiểm tra…";
   try {
-    const r = await fetch(apiUrl("/models"), { headers: { Authorization: `Bearer ${settings.apiKey}` } });
+    const r = await apiFetch("/models", { headers: { Authorization: `Bearer ${settings.apiKey}` } });
     out.textContent = r.ok ? `✅ Kết nối OK (HTTP ${r.status})` : `⚠️ HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`;
     if (r.ok) {
       saveSettings();
       fetchModels(true);
     }
   } catch (e) {
-    out.textContent = "❌ " + e.message + " — có thể do CORS, hãy dùng proxy (xem README).";
+    out.textContent = "❌ " + e.message + (NATIVE ? " — kiểm tra mạng và Base URL." : " — có thể do CORS, hãy dùng proxy (xem README).");
   }
 };
 $("#exportData").onclick = () => {
+  const filename = `fpt-chat-${new Date().toISOString().slice(0, 10)}.json`;
+  if (NATIVE) return nativeCall({ action: "export", filename, text: JSON.stringify({ convs }, null, 2) });
   const blob = new Blob([JSON.stringify({ convs }, null, 2)], { type: "application/json" });
   const a = el("a");
   a.href = URL.createObjectURL(blob);
-  a.download = `fpt-chat-${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = filename;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
@@ -638,6 +653,6 @@ else newChat();
 if (!settings.apiKey) setTimeout(openSettings, 300);
 else if (!models.length) fetchModels(false);
 
-if ("serviceWorker" in navigator && location.protocol !== "file:") {
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
   navigator.serviceWorker.register("sw.js").catch(() => {});
 }
