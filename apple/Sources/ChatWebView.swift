@@ -28,13 +28,6 @@ private final class WeakReplyHandler: NSObject, WKScriptMessageHandlerWithReply 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
         guard let target else { replyHandler(nil, "gone"); return }
-        // Only the app's own top-level page may use the bridge: never an artifact preview, the code
-        // runner or any other frame (they could read the API key or change the API address).
-        guard message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.protocol == AppScheme.name,
-              message.frameInfo.securityOrigin.host == "app" else {
-            replyHandler(nil, "not allowed")
-            return
-        }
         target.handle(message, reply: replyHandler)
     }
 }
@@ -80,6 +73,13 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
     // MARK: Messages from JS: window.webkit.messageHandlers.native.postMessage({action, …})
 
     func handle(_ message: WKScriptMessage, reply: @escaping (Any?, String?) -> Void) {
+        // Only the app's own top-level page may use the bridge: never an artifact preview, the code
+        // runner or any other frame (they could read the API key or change the API address).
+        let frame = message.frameInfo
+        guard frame.isMainFrame, frame.securityOrigin.protocol == AppScheme.name, frame.securityOrigin.host == "app" else {
+            reply(nil, "not allowed")
+            return
+        }
         guard let body = message.body as? [String: Any], let action = body["action"] as? String else {
             reply(nil, "bad message")
             return
