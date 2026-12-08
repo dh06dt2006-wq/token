@@ -1,14 +1,18 @@
 // OpenAI-compatible API client (FPT AI Marketplace: https://token-api.fpt.ai/v1).
 import { settings, state, DEFAULT_BASE } from "./state.js";
 import { NATIVE, PLATFORM, native } from "./native.js";
+import { REMOTE, rfetch, remoteInfo } from "./remote-env.js";
 
-export const apiUrl = (path) => (settings.baseUrl || DEFAULT_BASE).replace(/\/+$/, "") + path;
+// Remote access: always the computer's API (its key only works there).
+export const apiUrl = (path) => ((REMOTE && remoteInfo.baseUrl) || settings.baseUrl || DEFAULT_BASE).replace(/\/+$/, "") + path;
 
 /**
  * fetch() that works around CORS: in the native app every https request is proxied through
  * Swift (AppSchemeHandler), elsewhere it is a plain fetch.
  */
 export async function proxyFetch(url, opts = {}) {
+  // Remote access: the computer makes the request (and adds its API key).
+  if (REMOTE) return rfetch("/__remote__/proxy?u=" + encodeURIComponent(url), opts);
   if (!NATIVE) return fetch(url, opts);
   const { body, ...rest } = opts;
   let q = "/__proxy__?u=" + encodeURIComponent(url);

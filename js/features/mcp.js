@@ -6,6 +6,7 @@
 import { getKV, setKV } from "../store.js";
 import { NATIVE, PLATFORM, native } from "../native.js";
 import { proxyFetch } from "../api.js";
+import { REMOTE, rjson } from "../remote-env.js";
 import { el, uid, toast, openSheet } from "../ui.js";
 
 const PROTOCOL = "2025-06-18";
@@ -22,7 +23,7 @@ export const PRESETS = [
 
 export const allServers = () => getKV("mcpServers", []);
 const saveServers = (list) => setKV("mcpServers", list);
-export const stdioSupported = () => NATIVE && PLATFORM === "windows";
+export const stdioSupported = () => (NATIVE && PLATFORM === "windows") || REMOTE; // remote: runs on the computer
 
 // ---------------- transport ----------------
 
@@ -59,10 +60,11 @@ async function httpRpc(server, method, params, notify = false) {
 }
 
 async function stdioRpc(server, method, params, notify = false) {
-  const msg = await native("mcpStdio", {
+  const payload = {
     server: { id: server.id, command: server.command, args: server.args || "", env: server.env || "" },
     message: notify ? { jsonrpc: "2.0", method, params } : { jsonrpc: "2.0", id: ++seq, method, params },
-  });
+  };
+  const msg = REMOTE ? await rjson("/__remote__/mcp", payload) : await native("mcpStdio", payload);
   if (notify) return null;
   if (msg?.error) throw new Error(`MCP ${server.name}: ${msg.error.message || JSON.stringify(msg.error)}`);
   return msg?.result;

@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { _electron } = require("playwright");
+const { _electron, chromium } = require("playwright");
 const DESKTOP = fileURLToPath(new URL("../desktop", import.meta.url));
 
 let api, apiUrl, app, page, userData, wsDir;
@@ -200,6 +200,61 @@ test("MCP over stdio: the Windows shell runs a local server process", async () =
 test("code sandbox works inside the Windows shell", async () => {
   const r = await page.evaluate(async () => (await import("/js/features/sandbox.js")).runJs("return [1,2,3].reduce((a,b)=>a+b)"));
   assert.equal(r.result, 6);
+});
+
+test("remote access: a phone browser uses the computer's data, API key and workspace, both ways live", async () => {
+  // Turn it on from Settings like a user would.
+  await page.click("#openSettings");
+  await page.click("button:has-text('Truy cập từ xa')");
+  await page.fill(".remote-host input[type=number]", "18765");
+  await page.click("button:has-text('Bật truy cập từ xa')");
+  await page.waitForSelector(".remote-host .qr svg");
+  const { token } = await page.evaluate(async () => (await import("/js/native.js")).native("remoteStatus"));
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+
+  const browser = await chromium.launch();
+  try {
+    const phone = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+    const phoneErrors = [];
+    phone.on("pageerror", (e) => phoneErrors.push(e.message));
+    // Wrong token: refused.
+    assert.equal((await phone.request.get("http://127.0.0.1:18765/__remote__/db?t=nope")).status(), 401);
+    await phone.goto(`http://127.0.0.1:18765/?t=${token}`);
+    await phone.waitForSelector("#sbBody");
+    assert.doesNotMatch(phone.url(), /t=/, "token removed from the address bar");
+    // The computer's conversations are there.
+    const hostTitles = await page.evaluate(async () => (await import("/js/store.js")).data.convs.map((c) => c.title));
+    const phoneTitles = await phone.evaluate(async () => (await import("/js/store.js")).data.convs.map((c) => c.title));
+    assert.deepEqual(phoneTitles.sort(), hostTitles.sort());
+    // Chat from the phone: the computer adds its API key, the reply streams back.
+    const before = seen.length;
+    await phone.fill("#input", "Từ điện thoại");
+    await phone.click("#sendBtn");
+    await phone.waitForFunction(() => /Xin chào từ Windows/.test(document.querySelector(".msg.assistant .content")?.innerText || "") && !document.querySelector("#sendBtn").classList.contains("stop"), null, { timeout: 15000 });
+    const call = seen.slice(before).find((r) => r.body.includes("Từ điện thoại"));
+    assert.equal(call.auth, "Bearer sk-win");
+    // …and the conversation shows up on the computer.
+    await page.waitForFunction(async () => (await import("/js/store.js")).data.convs.some((c) => Object.values(c.nodes).some((n) => n.content === "Từ điện thoại")), null, { timeout: 5000 });
+    // A change on the computer reaches the phone live.
+    await page.evaluate(async () => {
+      const { data, put } = await import("/js/store.js");
+      const c = data.convs.find((x) => Object.values(x.nodes).some((n) => n.content === "Từ điện thoại"));
+      c.title = "Đổi tên trên máy tính";
+      await put("convs", c);
+    });
+    await phone.waitForSelector(".conv:has-text('Đổi tên trên máy tính')", { timeout: 5000 });
+    // The computer's workspace works from the phone.
+    const listing = await phone.evaluate(async () => {
+      const { allWorkspaces } = await import("/js/features/workspace.js");
+      const { WORKSPACE_TOOLS } = await import("/js/features/workspace.js");
+      return WORKSPACE_TOOLS.ws_list_files.run({ path: "." }, { workspace: allWorkspaces()[0] });
+    });
+    assert.ok(listing.entries.some((e) => e.path === "notes.txt"));
+    assert.deepEqual(phoneErrors, []);
+  } finally {
+    await browser.close();
+  }
 });
 
 test("no page errors", () => {

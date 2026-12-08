@@ -1,6 +1,7 @@
 // Persistent storage in IndexedDB (localStorage tops out at ~5 MB, too small once images are attached).
 // Everything is loaded into memory at start-up; writes go straight through.
 import { fromLinear } from "./tree.js";
+import { REMOTE, rjson, remoteInfo } from "./remote-env.js";
 
 const DB_NAME = "fptchat";
 const STORES = ["convs", "projects", "tasks"];
@@ -10,7 +11,32 @@ export const data = { convs: [], projects: [], tasks: [], kv: {} };
 
 const req = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 
+// Change feed: the Windows app mirrors every change to phones connected by Remote access.
+let listener = null;
+let applying = false;
+export const onStoreChange = (fn) => { listener = fn; };
+const changed = (c) => { if (listener && !applying) listener(c); };
+
+/** A change made on another device: apply it here without echoing it back. */
+export async function applyChange(c) {
+  applying = true;
+  try {
+    if (c.op === "put") await put(c.store, c.obj);
+    else if (c.op === "remove") await remove(c.store, c.id);
+    else if (c.op === "kv") await setKV(c.key, c.val);
+  } finally {
+    applying = false;
+  }
+}
+
 export async function initStore() {
+  if (REMOTE) {
+    // The computer holds the data; this device works on it directly.
+    const { convs, projects, tasks, kv, hint } = await rjson("/__remote__/db");
+    Object.assign(data, { convs, projects, tasks, kv });
+    Object.assign(remoteInfo, hint || {});
+    return;
+  }
   db = await new Promise((res, rej) => {
     const r = indexedDB.open(DB_NAME, 1);
     r.onupgradeneeded = () => {
@@ -47,6 +73,7 @@ async function migrateLegacy() {
 }
 
 function write(store, fn) {
+  if (REMOTE) return Promise.resolve();
   return new Promise((res, rej) => {
     const tx = db.transaction(store, "readwrite");
     fn(tx.objectStore(store));
@@ -64,6 +91,8 @@ export function put(store, obj) {
     if (i >= 0) list[i] = obj;
     else list.push(obj);
   }
+  if (REMOTE && !applying) return rjson("/__remote__/db", { op: "put", store, obj }).catch(saveFailed);
+  changed({ op: "put", store, obj });
   // structuredClone drops anything non-cloneable (e.g. DOM refs) before it reaches IDB
   return write(store, (s) => s.put(structuredClone(obj))).catch((e) => {
     console.error(e);
@@ -73,12 +102,28 @@ export function put(store, obj) {
 
 export function remove(store, id) {
   data[store] = data[store].filter((x) => x.id !== id);
+  if (REMOTE && !applying) return rjson("/__remote__/db", { op: "remove", store, id }).catch(saveFailed);
+  changed({ op: "remove", store, id });
   return write(store, (s) => s.delete(id));
+}
+
+function saveFailed(e) {
+  console.error(e);
+  import("./ui.js").then(({ toast }) => toast("Không lưu được lên máy tính: " + e.message, 4000));
+}
+
+/** Everything that syncs to other devices (workspace folder handles stay on this device). */
+export function snapshot() {
+  const kv = { ...data.kv };
+  if (kv.workspaces) kv.workspaces = kv.workspaces.filter((w) => w.kind !== "handle");
+  return { convs: data.convs, projects: data.projects, tasks: data.tasks, kv };
 }
 
 export const getKV = (key, dflt) => (key in data.kv ? data.kv[key] : dflt);
 export function setKV(key, val) {
   data.kv[key] = val;
+  if (REMOTE && !applying) return rjson("/__remote__/db", { op: "kv", key, val }).catch(saveFailed);
+  changed({ op: "kv", key, val });
   return write("kv", (s) => s.put(val, key));
 }
 

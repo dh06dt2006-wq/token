@@ -11,6 +11,8 @@ import { initArtifacts } from "./js/features/artifacts.js";
 import { initScheduler } from "./js/features/scheduler.js";
 import { initWorkspace } from "./js/features/workspace.js";
 import { initSkills } from "./js/features/skills.js";
+import { initRemote } from "./js/features/remote.js";
+import { REMOTE, remoteInfo } from "./js/remote-env.js";
 import { renderAttachments } from "./js/features/files.js";
 
 function setGreeting() {
@@ -31,8 +33,9 @@ async function boot() {
   try {
     await initStore();
   } catch (e) {
-    toast("Không mở được bộ nhớ trình duyệt: " + e.message, 6000);
+    toast(REMOTE ? "Không kết nối được tới máy tính: " + e.message : "Không mở được bộ nhớ trình duyệt: " + e.message, 6000);
   }
+  if (REMOTE && !settings.model && remoteInfo.model) settings.model = remoteInfo.model;
   await loadSecrets();
   setGreeting();
   updateModelLabels();
@@ -50,9 +53,10 @@ async function boot() {
   initScheduler();
   initWorkspace();
   initSkills();
+  initRemote();
   loadEnhancers();
 
-  if (!settings.apiKey) setTimeout(openSettings, 300);
+  if (!settings.apiKey && !REMOTE) setTimeout(openSettings, 300); // remote: the computer's key is used
   else loadModels(false);
 
   // Native shell events: shared content (Share Extension / Siri / Shortcuts) and the quick-ask hotkey.

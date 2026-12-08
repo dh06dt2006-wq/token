@@ -2,6 +2,7 @@
 import { settings } from "./state.js";
 import { proxyFetch, generateImage } from "./api.js";
 import { NATIVE } from "./native.js";
+import { REMOTE } from "./remote-env.js";
 import { addMemory } from "./features/memory.js";
 import { WORKSPACE_TOOLS } from "./features/workspace.js";
 import { SKILL_TOOLS, skillToolEnabled } from "./features/skills.js";
@@ -39,7 +40,7 @@ function htmlToText(html, baseUrl) {
 async function fetchUrl(url) {
   if (!/^https?:\/\//i.test(url)) throw new Error("URL phải bắt đầu bằng http(s)://");
   let res;
-  if (NATIVE) res = await proxyFetch(url.replace(/^http:/i, "https:"));
+  if (NATIVE || REMOTE) res = await proxyFetch(url.replace(/^http:/i, "https:"));
   else if (settings.fetchProxy) res = await fetch(settings.fetchProxy.replace(/\/+$/, "") + "/fetch?url=" + encodeURIComponent(url));
   else res = await fetch(url); // works only for CORS-enabled sites
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -95,7 +96,7 @@ export const TOOLS = {
   },
   fetch_url: {
     label: "Đọc trang web",
-    enabled: () => NATIVE || !!settings.fetchProxy,
+    enabled: () => NATIVE || REMOTE || !!settings.fetchProxy,
     schema: {
       description: "Tải và đọc nội dung văn bản của một trang web từ URL.",
       parameters: { type: "object", properties: { url: { type: "string" } }, required: ["url"] },

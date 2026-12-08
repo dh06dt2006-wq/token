@@ -1,5 +1,6 @@
 // Model picker (+ "compare with" second model).
 import { settings, state, saveSettings } from "./state.js";
+import { REMOTE } from "./remote-env.js";
 import { refreshModels } from "./api.js";
 import { put } from "./store.js";
 import { $, el, openSheet, toast } from "./ui.js";
@@ -15,7 +16,7 @@ export function updateModelLabels() {
 }
 
 export async function loadModels(showToast) {
-  if (!settings.apiKey) return;
+  if (!settings.apiKey && !REMOTE) return;
   try {
     const list = await refreshModels();
     if (!settings.model && list.length) {

@@ -11,6 +11,7 @@ on:
       - "vendor/**"
       - "icons/**"
       - "tests/electron.test.mjs"
+      - "tests/fixtures/**"
       - ".github/workflows/windows.yml"
   workflow_dispatch:
 

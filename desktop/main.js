@@ -22,6 +22,7 @@ const store = require("./store");
 const tasks = require("./tasks");
 const fsops = require("./fsops");
 const mcp = require("./mcp");
+const remote = require("./remote");
 
 protocol.registerSchemesAsPrivileged([
   { scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
@@ -220,6 +221,28 @@ async function handle(msg, sender) {
     case "mcpStop":
       mcp.stop(msg.id);
       return true;
+    case "remoteStatus":
+      return { ...remote.status(), savedPort: (store.getConfig().remote || {}).port };
+    case "remoteEnable": {
+      const cfg = { ...(store.getConfig().remote || {}), enabled: !!msg.on };
+      if (msg.port) cfg.port = Number(msg.port);
+      if (!cfg.token) cfg.token = remote.newToken();
+      if (msg.on) await startRemote(cfg); else remote.stop();
+      store.setConfig({ remote: cfg });
+      return remote.status();
+    }
+    case "remoteNewToken": {
+      const cfg = { ...(store.getConfig().remote || {}), token: remote.newToken() };
+      store.setConfig({ remote: cfg });
+      if (remote.status().running) await startRemote(cfg);
+      return remote.status();
+    }
+    case "remoteSnapshot":
+      remote.setSnapshot(msg.data || {});
+      return true;
+    case "remoteChange":
+      remote.localChange(msg.change);
+      return true;
     case "toggleLoginItem": {
       const on = !app.getLoginItemSettings().openAtLogin;
       app.setLoginItemSettings({ openAtLogin: on, args: ["--hidden"] });
@@ -228,6 +251,20 @@ async function handle(msg, sender) {
     default:
       throw new Error("unknown action");
   }
+}
+
+function startRemote(cfg) {
+  return remote.start({
+    webRoot: WEB_ROOT,
+    port: cfg.port || 8765,
+    token: cfg.token,
+    getKey: () => store.getSecret("apiKey"),
+    getBaseUrl: () => store.getConfig().baseUrl,
+    allowedRoots: () => store.getConfig().workspaces || [],
+    fsRun: (ref, op, args) => fsops.run(ref, op, args),
+    mcpSend: (server, message) => mcp.send(server, message),
+    onChange: (c) => emit("remoteDb", c), // the page applies it to its database
+  });
 }
 
 function notify(title, body) {
@@ -356,6 +393,9 @@ app.whenReady().then(() => {
   createWindow({ hidden: process.argv.includes("--hidden") });
   if (!process.env.FPTCHAT_TEST) globalShortcut.register("Alt+Space", quickAsk);
 
+  const rcfg = store.getConfig().remote;
+  if (rcfg && rcfg.enabled && rcfg.token) startRemote(rcfg).catch((e) => notify("Truy cập từ xa chưa bật được", e.message));
+
   tasks.start({ notify, onResults: () => emit("taskResults"), getKey: () => store.getSecret("apiKey"), getBaseUrl: () => store.getConfig().baseUrl });
 
   const link = process.argv.find((a) => a.startsWith(DEEP_LINK + "://"));
@@ -363,7 +403,7 @@ app.whenReady().then(() => {
 });
 
 app.on("before-quit", () => { quitting = true; });
-app.on("will-quit", () => { globalShortcut.unregisterAll(); mcp.stopAll(); });
+app.on("will-quit", () => { globalShortcut.unregisterAll(); mcp.stopAll(); remote.stop(); });
 app.on("window-all-closed", () => { if (!tray) app.quit(); });
 app.on("activate", showWindow);
 

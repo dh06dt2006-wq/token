@@ -1,11 +1,13 @@
 // Service worker: caches the app shell so it opens instantly / offline. API calls always go to network.
-const CACHE = "fptchat-v2";
+const CACHE = "fptchat-v3";
 const SHELL = [
   "./", "index.html", "style.css", "app.js", "manifest.webmanifest",
   "js/ui.js", "js/native.js", "js/state.js", "js/store.js", "js/tree.js", "js/api.js", "js/agent.js", "js/tools.js",
   "js/markdown.js", "js/chat.js", "js/models.js", "js/sidebar.js", "js/settings.js",
   "js/features/artifacts.js", "js/features/files.js", "js/features/memory.js", "js/features/projects.js",
   "js/features/prompts.js", "js/features/scheduler.js", "js/features/styles.js", "js/features/voice.js",
+  "js/remote-env.js", "js/features/workspace.js", "js/features/sheets.js", "js/features/skills.js", "js/features/sandbox.js",
+  "js/features/mcp.js", "js/features/remote.js",
   "vendor/hljs/highlight.min.js", "vendor/hljs/github.min.css", "vendor/hljs/github-dark.min.css",
   "vendor/katex/katex.min.js", "vendor/katex/katex.min.css",
   "icons/icon.svg", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png",

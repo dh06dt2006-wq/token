@@ -6,6 +6,7 @@
 import { settings, saveSettings } from "../state.js";
 import { data, put, remove, findConv } from "../store.js";
 import { NATIVE, PLATFORM, native, onNative } from "../native.js";
+import { REMOTE } from "../remote-env.js";
 import { el, uid, openSheet, toast, fmtTime, ICON } from "../ui.js";
 import { newConv, addNode } from "../tree.js";
 import { composeSystem } from "../agent.js";
@@ -167,6 +168,8 @@ async function takeNativeResults() {
 }
 
 export function initScheduler() {
+  // Remote access: the computer runs the tasks; edits made here are synced to it.
+  if (REMOTE) return;
   // Make sure every enabled task has a next run.
   for (const t of data.tasks) if (t.enabled && !t.nextRunAt) { t.nextRunAt = computeNext(t); put("tasks", t); }
   if (NATIVE) {
@@ -221,6 +224,7 @@ export async function createTaskFromTool(a) {
 
 export function platformNote() {
   if (PLATFORM === "macos") return "Trên Mac: tác vụ chạy đúng giờ khi app đang mở (kể cả ẩn trên thanh menu).";
+  if (REMOTE) return "Đang dùng từ xa: tác vụ chạy trên máy tính (app Windows) theo lịch, kết quả đồng bộ về đây.";
   if (PLATFORM === "windows") return "Trên Windows: tác vụ chạy đúng giờ khi app đang mở, kể cả khi đóng cửa sổ (app vẫn chạy ở khay hệ thống). Bật \"Mở cùng máy\" trong Cài đặt để không bị lỡ.";
   if (PLATFORM === "ios") return "Trên iPhone: iOS không cho chạy đúng giờ trong nền. App sẽ thông báo khi đến giờ, và chạy nền khi iOS cho phép. Mở app để chạy ngay.";
   return "Trên trình duyệt: tác vụ chỉ chạy khi app đang mở; lần bị lỡ sẽ được chạy bù khi mở lại.";

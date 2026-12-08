@@ -393,3 +393,6 @@ code.math { color: var(--accent-2); }
 .skill-row { align-items: flex-start; }
 .skill-row span { display: block; }
 .card .grow, .row .grow { flex: 1; min-width: 0; }
+.remote-host .qr { width: 220px; max-width: 70vw; background: #fff; padding: 8px; border-radius: 12px; }
+.remote-host .qr svg { width: 100%; height: auto; display: block; }
+body.remote-offline::before { content: "Mất kết nối tới máy tính — đang thử lại…"; position: fixed; top: 0; left: 0; right: 0; z-index: 50; text-align: center; font-size: 13px; padding: 4px; background: #b54708; color: #fff; }

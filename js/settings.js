@@ -4,6 +4,7 @@ import { data, put, clearAll } from "./store.js";
 import { apiFetch } from "./api.js";
 import { $, el, openSheet, toast, download } from "./ui.js";
 import { NATIVE, PLATFORM, native } from "./native.js";
+import { REMOTE } from "./remote-env.js";
 import { loadModels } from "./models.js";
 import { openMemory } from "./features/memory.js";
 import { manageStyles } from "./features/styles.js";
@@ -82,10 +83,15 @@ export function openSettings() {
     el("h3", { text: "Bảo mật & thiết bị" }),
     PLATFORM !== "windows" && check(PLATFORM === "ios" ? "Khoá app bằng Face ID / Touch ID / mật mã" : "Khoá app bằng Touch ID / mật khẩu", "lockOn"),
     PLATFORM === "ios" && check("Rung phản hồi", "haptics"),
+    PLATFORM === "windows" && el("button", { class: "btn ghost", type: "button", text: "📡 Truy cập từ xa (điện thoại, máy khác)…", onclick: async () => (await import("./features/remote.js")).openRemoteHost() }),
     (PLATFORM === "macos" || PLATFORM === "windows") && el("button", { class: "btn ghost", type: "button", text: "Mở cùng máy (khởi động cùng hệ điều hành)…", onclick: async () => toast((await native("toggleLoginItem")) ? "Đã bật mở cùng máy" : "Đã tắt mở cùng máy") }),
-    el("small", { class: "muted", text: "API key được lưu trong Keychain của Apple, không nằm trong bộ nhớ web." }));
+    el("small", { class: "muted", text: PLATFORM === "windows" ? "API key được mã hoá bằng Windows DPAPI, không nằm trong bộ nhớ web." : "API key được lưu trong Keychain của Apple, không nằm trong bộ nhớ web." }));
+  const remoteSec = REMOTE && el("section", {},
+    el("h3", { text: "Truy cập từ xa" }),
+    el("p", { class: "muted small", text: `Đang dùng FPT Chat của máy tính ${state.remoteHost || ""}: lịch sử, workspace, MCP và API key nằm trên máy tính. Để trống API key ở đây là được.` }));
 
   const form = el("form", { class: "stack settings", method: "dialog" },
+    remoteSec,
     el("section", {},
       el("h3", { text: "Kết nối" }),
       field("API Key", el("div", { class: "row" }, key, settings.apiKey && el("button", { type: "button", class: "btn ghost", text: "Đổi", onclick: () => { key.value = ""; key.focus(); } })),
@@ -122,7 +128,7 @@ export function openSettings() {
       el("div", { class: "row wrap" },
         el("button", { type: "button", class: "btn ghost", text: "Xuất dữ liệu", onclick: exportData }),
         el("button", { type: "button", class: "btn ghost", text: "Nhập dữ liệu", onclick: () => importInput.click() }), importInput,
-        el("button", { type: "button", class: "btn danger", text: "Xoá tất cả", onclick: async () => {
+        !REMOTE && el("button", { type: "button", class: "btn danger", text: "Xoá tất cả", onclick: async () => {
           if (!confirm("Xoá toàn bộ cuộc trò chuyện, dự án, tác vụ, bộ nhớ?")) return;
           await clearAll();
           newChat();

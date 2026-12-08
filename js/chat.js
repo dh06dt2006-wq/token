@@ -17,6 +17,7 @@ import { generateImage } from "./api.js";
 import { openTaskEditor } from "./features/scheduler.js";
 import { openModelSheet, updateModelLabels } from "./models.js";
 import { findWorkspace } from "./features/workspace.js";
+import { REMOTE } from "./remote-env.js";
 
 const els = new Map(); // node id -> message element (for streaming repaints)
 const emit = (name) => document.dispatchEvent(new Event(name));
@@ -415,7 +416,7 @@ export async function send(textArg) {
   let text = (textArg ?? input.value).trim();
   if (!text && !state.pendingImages.length && !state.pendingFiles.length) return;
   if (state.controller) return;
-  if (!settings.apiKey) {
+  if (!settings.apiKey && !REMOTE) {
     toast("Hãy nhập API key trước");
     (await import("./settings.js")).openSettings();
     return;

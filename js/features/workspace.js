@@ -5,10 +5,11 @@
 //  • "native"  – the app shells: Windows (desktop/main.js, Node fs), iOS/macOS (Workspace.swift,
 //                folders picked by the user, remembered with bookmarks)
 //  • "handle"  – Chrome / Edge on a computer: File System Access API (showDirectoryPicker)
-//  • "remote"  – a folder on your computer, used from the phone through Remote access (remote.js)
+//  On a phone connected by Remote access, the computer's "native" folders are used through it (remote.js).
 import { settings, saveSettings, state } from "../state.js";
 import { getKV, setKV, put } from "../store.js";
-import { NATIVE, PLATFORM, native } from "../native.js";
+import { NATIVE, native } from "../native.js";
+import { REMOTE } from "../remote-env.js";
 import { $, el, ICON, uid, toast, actionMenu, openSheet, promptText } from "../ui.js";
 
 const IGNORE = new Set([".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".next", ".idea", ".vscode", "DerivedData", "Pods", ".DS_Store", "target"]);
@@ -25,7 +26,7 @@ export function activeWorkspace(conv = state.current) {
   return findWorkspace(conv ? conv.workspaceId : settings.workspaceId);
 }
 
-export const canPickFolder = () => NATIVE || "showDirectoryPicker" in window;
+export const canPickFolder = () => !REMOTE && (NATIVE || "showDirectoryPicker" in window);
 
 async function addWorkspace() {
   let ws;
@@ -48,13 +49,6 @@ async function addWorkspace() {
   ws.created = Date.now();
   ws.instructions = "";
   ws.autoWrite = false;
-  await saveAll([...allWorkspaces(), ws]);
-  return ws;
-}
-
-/** For remote.js: register a folder that lives on another computer. */
-export async function addRemoteWorkspace({ name, path, ref, host }) {
-  const ws = { id: uid(), name, kind: "remote", ref, path, host, created: Date.now(), instructions: "", autoWrite: false };
   await saveAll([...allWorkspaces(), ws]);
   return ws;
 }
@@ -178,7 +172,9 @@ async function op(ws, name, args) {
     await ensurePermission(ws.handle, name === "write");
     return handleOps[name](ws.handle, args);
   }
-  if (ws.kind === "remote") {
+  if (REMOTE) {
+    // Folders of the computer this page is served from: the computer runs the operation.
+    if (ws.kind !== "native") throw new Error("Workspace này không nằm trên máy tính đang kết nối");
     const { remoteFs } = await import("./remote.js");
     const r = await remoteFs(ws, name, args);
     return name === "readBytes" ? b64ToBlob(r.base64) : r;
@@ -320,7 +316,7 @@ export const WORKSPACE_TOOLS = {
 export function workspacePrompt(ws) {
   if (!ws) return "";
   return [
-    `Bạn đang làm việc trong workspace “${ws.name}” — thư mục cục bộ ${ws.path} của người dùng${ws.kind === "remote" ? " (trên máy tính, truy cập từ xa)" : ""}.`,
+    `Bạn đang làm việc trong workspace “${ws.name}” — thư mục cục bộ ${ws.path} của người dùng${REMOTE ? " (trên máy tính, người dùng đang truy cập từ xa)" : ""}.`,
     "Dùng các công cụ ws_list_files, ws_search, ws_read_file để tìm hiểu trước khi trả lời; ws_edit_file / ws_write_file để thay đổi file (người dùng sẽ xác nhận). Đường dẫn luôn tương đối với gốc workspace. Đừng đoán nội dung file khi có thể đọc.",
     ws.instructions?.trim() ? "Hướng dẫn riêng của workspace:\n" + ws.instructions.trim() : "",
   ].filter(Boolean).join("\n");
@@ -343,7 +339,7 @@ export function openWorkspaceMenu() {
   actionMenu(state.current ? "Workspace của cuộc trò chuyện này" : "Workspace cho cuộc trò chuyện mới", [
     { label: "Không dùng workspace", checked: !cur, onClick: () => setConvWorkspace(null) },
     ...list.map((w) => ({
-      label: `${w.name}${w.kind === "remote" ? " · từ xa" : ""}`,
+      label: `${w.name}${REMOTE ? " · trên máy tính" : ""}`,
       icon: ICON.folder,
       checked: cur?.id === w.id,
       onClick: async () => {
@@ -353,7 +349,8 @@ export function openWorkspaceMenu() {
     })),
     cur?.kind === "handle" && { label: "Cấp quyền truy cập thư mục", icon: ICON.check || "", onClick: () => ensurePermission(cur.handle, true).then(() => toast("Đã cấp quyền"), (e) => toast(e.message, 4000)) },
     canPickFolder() && { label: "Thêm thư mục…", icon: ICON.plus, onClick: async () => { const ws = await addWorkspace(); if (ws) setConvWorkspace(ws.id); } },
-    !canPickFolder() && { label: "Dùng thư mục trên máy tính (Truy cập từ xa)…", icon: ICON.globe, onClick: async () => (await import("./remote.js")).openRemoteConnect() },
+    !canPickFolder() && !REMOTE && { label: "Dùng thư mục trên máy tính (Truy cập từ xa)…", icon: ICON.globe, onClick: async () => (await import("./remote.js")).openRemoteConnect() },
+    REMOTE && !list.length && { label: "Thêm workspace trên máy tính (app Windows) rồi chọn ở đây", icon: ICON.folder, onClick: () => {} },
     list.length && { label: "Quản lý workspace…", icon: ICON.edit, onClick: manageWorkspaces },
   ]);
 }
@@ -371,7 +368,7 @@ export function manageWorkspaces() {
       box.append(el("div", { class: "card stack" },
         el("div", { class: "row" },
           el("strong", { text: w.name }),
-          el("small", { class: "muted grow", text: " " + w.path + (w.kind === "remote" ? " · máy " + (w.host?.name || "từ xa") : "") }),
+          el("small", { class: "muted grow", text: " " + w.path }),
           el("button", { class: "btn ghost", type: "button", text: "Đổi tên", onclick: async () => {
             const name = await promptText("Tên workspace", w.name);
             if (name) { await updateWorkspace(w, { name }); render(); updateWorkspaceChip(); }

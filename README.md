@@ -20,7 +20,7 @@ không cần App Store — mở bằng trình duyệt rồi "Thêm vào màn hì
 
 **Ngữ cảnh & tuỳ biến**
 - **Dự án** (như Claude Projects): hướng dẫn riêng, model mặc định và **tệp kiến thức** (PDF, văn bản, code…) gửi kèm mọi cuộc trò chuyện trong dự án.
-- **Đính kèm**: ảnh (cho model vision), **PDF**, văn bản, code, CSV, JSON. Có thể dán từ clipboard hoặc kéo thả.
+- **Đính kèm**: ảnh (cho model vision), **PDF**, **Word (.docx)**, **Excel (.xlsx)**, văn bản, code, CSV, JSON. Có thể dán từ clipboard hoặc kéo thả.
 - **Phong cách trả lời**: Ngắn gọn / Giải thích kỹ / Trang trọng / Thân thiện / tự tạo.
 - **Bộ nhớ**: những điều AI nên nhớ về bạn (`/nho …`, nút "Ghi nhớ", hoặc AI tự đề xuất).
 - **Thư viện prompt**: gõ `/` để dùng (`/dich`, `/tomtat`, `/sualoi`, `/email`, `/review`… và prompt tự tạo).
@@ -30,6 +30,30 @@ không cần App Store — mở bằng trình duyệt rồi "Thêm vào màn hì
 - Nếu model không hỗ trợ công cụ, app tự nhận ra và chat bình thường.
 - **Artifacts**: code HTML / SVG / Mermaid có nút **Xem trước** (chạy trong khung cô lập), xem các phiên bản, sao chép, tải xuống.
 - **Tạo ảnh**: `/anh <mô tả>` (chọn model ảnh trong Cài đặt → Công cụ).
+
+**Workspace — làm việc với file/thư mục trên máy** (nút 📁 cạnh ô nhập)
+- Mỗi cuộc trò chuyện gắn với **một thư mục riêng**: dự án code, thư mục chứng từ kế toán… không lẫn vào nhau.
+- AI dùng các công cụ: xem cây thư mục, **tìm** trong nội dung file, **đọc** file (code, văn bản, PDF, Word, Excel), **sửa/ghi** file. Mỗi lần ghi đều hỏi bạn trước, trừ khi bạn bật "Cho AI ghi/sửa file mà không cần hỏi" cho thư mục đó.
+- Mỗi workspace có thể có hướng dẫn riêng, ví dụ "dự án React + TypeScript, chạy test bằng npm test".
+- Dùng được trên: app Windows, app macOS, app iPhone/iPad (chọn thư mục trong app Tệp; thư mục "FPT Chat" của app cũng hiện trong Tệp), Chrome/Edge trên máy tính. Safari / iPhone trên trình duyệt thì dùng **Truy cập từ xa** để làm việc với thư mục của máy tính.
+
+**Kỹ năng & MCP** (nút ⭐ cạnh ô nhập, Cài đặt → Công cụ)
+- **Kỹ năng** bật theo từng cuộc trò chuyện. Mỗi kỹ năng thêm hướng dẫn chuyên môn và công cụ cho AI:
+  - 💻 **Lập trình**: quy trình đọc → sửa code trong workspace, **chạy thử JavaScript** trong sandbox (không có mạng, giới hạn 15 giây).
+  - 📊 **Kế toán**: định khoản theo TT200/TT133; tính **VAT**, **thuế TNCN**, **khấu hao TSCĐ** (đường thẳng / số dư giảm dần), **lịch trả nợ vay**, **đọc số tiền bằng chữ**; xuất bảng ra **Excel**.
+  - 🗂️ **Xử lý file & dữ liệu**: đọc CSV/Excel/Word/PDF, lọc, gộp, thống kê bằng code, xuất file kết quả (.xlsx, .csv, .md, .json…).
+  - Tự tạo kỹ năng riêng, ví dụ quy trình của công ty hay mẫu báo cáo.
+- **Máy chủ MCP** (Model Context Protocol): kết nối công cụ bên ngoài.
+  - HTTP: có sẵn gợi ý Context7 (tài liệu lập trình), DeepWiki, GitHub.
+  - Lệnh cục bộ (stdio, chỉ trên app Windows): ví dụ filesystem, git, SQLite.
+- File do AI tạo hiện thành thẻ để **tải về** (hoặc lưu thẳng vào workspace).
+
+**Truy cập từ xa — dùng máy tính từ điện thoại** (app Windows → Cài đặt → 📡 Truy cập từ xa)
+- Bật trên máy tính rồi **quét mã QR** bằng camera điện thoại (cùng Wi-Fi). Điện thoại mở đúng FPT Chat của máy tính, không cần cài gì và không cần nhập API key.
+- Dùng chung lịch sử chat, dự án, tác vụ, kỹ năng, máy chủ MCP. AI đọc/sửa được **file trong workspace của máy tính**. Thay đổi trên thiết bị này hiện ngay trên thiết bị kia.
+- API key **không rời khỏi máy tính**: máy tính gọi API thay cho điện thoại.
+- Muốn dùng khi ở ngoài: cài **Tailscale** trên cả hai máy, rồi dùng địa chỉ 100.x.x.x của máy tính.
+- Kết nối trong mạng nội bộ không mã hoá, nên chỉ bật trên mạng tin cậy. Bấm "Đổi mã kết nối" để thu hồi quyền của các thiết bị đã kết nối. Trên điện thoại, nhập bằng giọng nói không dùng được qua `http://`.
 
 **Tác vụ đã lên lịch** (như ChatGPT Tasks)
 - Một lần / hằng ngày / các ngày trong tuần / mỗi N giờ. Kết quả vào cuộc trò chuyện riêng + thông báo.
@@ -42,7 +66,7 @@ không cần App Store — mở bằng trình duyệt rồi "Thêm vào màn hì
 **Riêng app iOS / macOS**
 - Gọi API trực tiếp từ Swift: **không bị CORS**, không cần proxy, đọc được mọi trang web.
 - API key lưu trong **Keychain**. Tuỳ chọn **khoá bằng Face ID / Touch ID**.
-- Nhập giọng nói tiếng Việt bằng bộ nhận dạng của Apple, rung phản hồi.
+- Nhập giọng nói bằng bộ nhận dạng của Apple, theo **ngôn ngữ chọn trong Cài đặt** (mặc định tiếng Việt, kể cả khi iPhone để tiếng Anh). Có rung phản hồi.
 - iPhone: **chia sẻ** văn bản / link / ảnh từ app khác vào FPT Chat (Share Extension); **Siri / Phím tắt**: "Hỏi FPT Chat".
 - Mac: biểu tượng **thanh menu**, phím tắt toàn hệ thống **⌥Space** để hỏi nhanh, ⌘N, ⌘, ; mở cùng máy.
 - Link `fptchat-app://ask?q=...&send=1` để mở app với câu hỏi (dùng trong Phím tắt / Shortcuts).
@@ -151,13 +175,13 @@ npm run dist     # build bản cài (chạy trên Windows) → desktop/dist/
 ```
 
 ## Bảo mật
-Trên trình duyệt, API key được lưu trong `localStorage` trên chính máy bạn. Trong app iOS/macOS, key nằm trong Keychain; trong app Windows, key được mã hoá bằng DPAPI. Đừng chia sẻ
+API key đã lưu chỉ hiện phần đầu và cuối (ví dụ `sk-abc••••••••wxyz`). Trên trình duyệt, API key được lưu trong `localStorage` trên chính máy bạn. Trong app iOS/macOS, key nằm trong Keychain; trong app Windows, key được mã hoá bằng DPAPI. Đừng chia sẻ
 URL app kèm máy đã đăng nhập, và đừng commit API key vào repo.
 
 ## Kiểm thử
 ```bash
 npm install && npx playwright install chromium
-npm test        # 17 kiểm thử end-to-end với API giả lập
+npm test        # 24 kiểm thử end-to-end với API giả lập
 
 # App Windows (Electron) với API giả lập; trên Linux không có màn hình thì thêm xvfb-run -a
 (cd desktop && npm install) && npm run test:desktop
@@ -170,14 +194,16 @@ index.html            giao diện
 style.css             style kiểu Claude
 app.js                khởi động
 js/                   chat, API, cây hội thoại, IndexedDB, công cụ, sidebar, cài đặt
-js/features/          dự án, bộ nhớ, phong cách, prompt, file, artifacts, giọng nói, lịch tác vụ
-vendor/               highlight.js, KaTeX, pdf.js, mermaid (đặt sẵn, không dùng CDN)
+js/features/          dự án, bộ nhớ, phong cách, prompt, file, artifacts, giọng nói, lịch tác vụ,
+                      workspace, kỹ năng, sandbox chạy code, Excel/Word, MCP, truy cập từ xa
+vendor/               highlight.js, KaTeX, pdf.js, mermaid, qrcode-generator (đặt sẵn, không dùng CDN)
 tests/                kiểm thử end-to-end (node:test + Playwright, API giả lập)
 sw.js                 service worker (cache giao diện)
 manifest.webmanifest  thông tin PWA
 icons/                icon app
 proxy/worker.js       CORS proxy (tuỳ chọn) cho Cloudflare Workers
 apple/                app gốc iOS + macOS (SwiftUI, XcodeGen)
-desktop/              app Windows (Electron): main.js, preload.js (cầu nối), tasks.js (lịch chạy nền)
+desktop/              app Windows (Electron): main.js, preload.js (cầu nối), tasks.js (lịch chạy nền),
+                      fsops.js (workspace), mcp.js (MCP stdio), remote.js (truy cập từ xa)
 .github/workflows/    build app iOS/macOS/Windows trên GitHub Actions
 ```
