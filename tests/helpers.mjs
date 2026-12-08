@@ -35,6 +35,7 @@ const textChunks = (text, finish = "stop", extra = {}) => [
  *   "LONG"  -> stops with finish_reason "length"
  *   "ERR"   -> HTTP 500
  *   "MERMAID" -> answer containing a mermaid block
+ *   "CALLTOOL {"name":…,"args":{…}}" -> calls that tool once, then answers "Xong: <tool result>"
  * Non-streaming requests (title generation) return {title}.
  */
 export async function mockApi(page, log = []) {
@@ -49,6 +50,18 @@ export async function mockApi(page, log = []) {
     if (!body.stream) return r.fulfill({ json: { choices: [{ message: { content: "Tiêu đề thử nghiệm" }, finish_reason: "stop" }] } });
     if (text.includes("ERR")) return r.fulfill({ status: 500, json: { error: { message: "boom" } } });
     const headers = { "content-type": "text/event-stream" };
+    const call = text.match(/CALLTOOL (\{.*\})/);
+    if (call) {
+      const spec = JSON.parse(call[1]);
+      const toolMsg = msgs.find((m) => m.role === "tool");
+      if (!toolMsg) {
+        return r.fulfill({ headers, body: sse([
+          { choices: [{ delta: { tool_calls: [{ index: 0, id: "c1", type: "function", function: { name: spec.name, arguments: JSON.stringify(spec.args || {}) } }] } }] },
+          { choices: [{ delta: {}, finish_reason: "tool_calls" }] },
+        ]) });
+      }
+      return r.fulfill({ headers, body: sse(textChunks("Xong: " + toolMsg.content.slice(0, 300))) });
+    }
     if (text.includes("TOOL")) {
       const toolMsg = msgs.find((m) => m.role === "tool");
       if (!toolMsg) {

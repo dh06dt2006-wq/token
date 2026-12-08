@@ -60,7 +60,8 @@ enum WorkspaceFS {
         case "write":
             let url = try resolve(root, rel)
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try Data((args["content"] as? String ?? "").utf8).write(to: url, options: .atomic)
+            let data = (args["base64"] as? String).flatMap { Data(base64Encoded: $0) } ?? Data((args["content"] as? String ?? "").utf8)
+            try data.write(to: url, options: .atomic)
             return ["ok": true]
         case "search": return try search(root, rel, query: args["query"] as? String ?? "")
         default: throw WorkspaceError("Thao tác không hỗ trợ: \(op)")

@@ -1,7 +1,9 @@
 // One assistant turn: system prompt assembly, payload building and the tool-calling loop.
 import { settings, getCap, setCap } from "./state.js";
 import { complete, ApiError } from "./api.js";
-import { toolSchemas, runTool, TOOLS } from "./tools.js";
+import { toolSchemas, runTool, getTool } from "./tools.js";
+import { skillsPrompt } from "./features/skills.js";
+import { allServers, loadMcpTools } from "./features/mcp.js";
 import { pathOf } from "./tree.js";
 import { withFiles } from "./features/files.js";
 import { projectPrompt } from "./features/projects.js";
@@ -24,6 +26,8 @@ export function composeSystem(conv) {
   if (conv?.projectId) parts.push(projectPrompt(conv.projectId));
   const style = currentStyle();
   if (style.prompt) parts.push("Phong cách trả lời: " + style.prompt);
+  const skills = skillsPrompt(conv);
+  if (skills) parts.push(skills);
   const ws = workspacePrompt(findWorkspace(conv?.workspaceId));
   if (ws) parts.push(ws);
   const mem = memoryPrompt();
@@ -56,8 +60,10 @@ export function buildMessages(conv, upTo) {
  */
 export async function generate({ messages, model, node, signal, onUpdate, useTools = settings.toolsOn, joiner = "\n\n", conv }) {
   const opts = { workspace: findWorkspace(conv?.workspaceId), conv };
-  let tools = useTools && getCap(model, "tools") !== false ? toolSchemas(opts) : null;
-  const ctx = { sources: node.sources || [], images: node.images || [], signal, ...opts };
+  const toolsOk = useTools && getCap(model, "tools") !== false;
+  if (toolsOk && allServers().some((s) => s.enabled)) await loadMcpTools();
+  let tools = toolsOk ? toolSchemas(opts) : null;
+  const ctx = { sources: node.sources || [], images: node.images || [], outFiles: node.outFiles || [], signal, ...opts };
   node.steps ||= [];
   const convo = [...messages];
   const t0 = performance.now();
@@ -96,7 +102,7 @@ export async function generate({ messages, model, node, signal, onUpdate, useToo
     if (tools) setCap(model, "tools", true);
     convo.push({ role: "assistant", content: r.content || null, tool_calls: r.toolCalls.map((tc, i) => ({ ...tc, id: tc.id || `call_${round}_${i}` })) });
     for (const [i, tc] of r.toolCalls.entries()) {
-      const step = { name: tc.function.name, label: TOOLS[tc.function.name]?.label || tc.function.name, args: tc.function.arguments, status: "running" };
+      const step = { name: tc.function.name, label: getTool(tc.function.name)?.label || tc.function.name, args: tc.function.arguments, status: "running" };
       node.steps.push(step);
       onUpdate?.();
       const result = await runTool(tc.function.name, tc.function.arguments, ctx);
@@ -104,6 +110,7 @@ export async function generate({ messages, model, node, signal, onUpdate, useToo
       step.result = JSON.stringify(result).slice(0, 4000);
       node.sources = ctx.sources;
       node.images = ctx.images;
+      node.outFiles = ctx.outFiles;
       onUpdate?.();
       convo.push({ role: "tool", tool_call_id: tc.id || `call_${round}_${i}`, content: JSON.stringify(result).slice(0, 20000) });
     }
@@ -113,5 +120,6 @@ export async function generate({ messages, model, node, signal, onUpdate, useToo
   node.ms = Math.round(performance.now() - t0);
   if (!ctx.sources.length) delete node.sources;
   if (!ctx.images.length) delete node.images;
+  if (!ctx.outFiles.length) delete node.outFiles;
   return node;
 }

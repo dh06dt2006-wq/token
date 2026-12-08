@@ -4,6 +4,8 @@ import { proxyFetch, generateImage } from "./api.js";
 import { NATIVE } from "./native.js";
 import { addMemory } from "./features/memory.js";
 import { WORKSPACE_TOOLS } from "./features/workspace.js";
+import { SKILL_TOOLS, skillToolEnabled } from "./features/skills.js";
+import { mcpTools } from "./features/mcp.js";
 
 const MATH = {
   sqrt: Math.sqrt, cbrt: Math.cbrt, abs: Math.abs, round: Math.round, floor: Math.floor, ceil: Math.ceil,
@@ -151,16 +153,23 @@ export const TOOLS = {
 };
 
 for (const [name, t] of Object.entries(WORKSPACE_TOOLS)) TOOLS[name] = { ...t, enabled: (o) => !!o?.workspace };
+// Skill tools are offered when a skill that lists them is on (run_javascript/create_file also with a workspace).
+for (const [name, t] of Object.entries(SKILL_TOOLS)) {
+  TOOLS[name] = { ...t, enabled: (o) => skillToolEnabled(name, o?.conv) || (!!o?.workspace && (name === "run_javascript" || name === "create_file")) };
+}
 
-/** Tools offered for this turn. `opts` = { workspace, … } of the conversation. */
+/** Built-in, skill, workspace and MCP tools. */
+export const getTool = (name) => TOOLS[name] || mcpTools()[name];
+
+/** Tools offered for this turn. `opts` = { workspace, conv } of the conversation. */
 export function toolSchemas(opts = {}) {
-  return Object.entries(TOOLS)
+  return Object.entries({ ...TOOLS, ...mcpTools() })
     .filter(([, t]) => !t.enabled || t.enabled(opts))
     .map(([name, t]) => ({ type: "function", function: { name, ...t.schema } }));
 }
 
 export async function runTool(name, argsJson, ctx) {
-  const tool = TOOLS[name];
+  const tool = getTool(name);
   if (!tool) return { error: "Không có công cụ " + name };
   let args = {};
   try {

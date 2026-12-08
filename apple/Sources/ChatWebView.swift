@@ -93,7 +93,8 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
             #endif
             reply(true, nil)
         case "export":
-            exportFile(name: body["filename"] as? String ?? "export.json", text: body["text"] as? String ?? "")
+            let data = (body["base64"] as? String).flatMap { Data(base64Encoded: $0) } ?? Data((body["text"] as? String ?? "").utf8)
+            exportFile(name: body["filename"] as? String ?? "export.json", data: data)
             reply(true, nil)
         case "getSecret":
             reply(Keychain.get(body["name"] as? String ?? "") ?? NSNull(), nil)
@@ -203,10 +204,10 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         #endif
     }
 
-    private func exportFile(name: String, text: String) {
+    private func exportFile(name: String, data: Data) {
         #if os(iOS)
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
-        do { try text.write(to: url, atomically: true, encoding: .utf8) } catch { return }
+        do { try data.write(to: url, options: .atomic) } catch { return }
         let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
         if let pop = sheet.popoverPresentationController, let web = webView {
             pop.sourceView = web
@@ -216,9 +217,9 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         #else
         let panel = NSSavePanel()
         panel.nameFieldStringValue = name
-        panel.allowedContentTypes = [.json]
+        if let type = UTType(filenameExtension: (name as NSString).pathExtension) { panel.allowedContentTypes = [type] }
         let save = { (r: NSApplication.ModalResponse) in
-            if r == .OK, let url = panel.url { try? text.write(to: url, atomically: true, encoding: .utf8) }
+            if r == .OK, let url = panel.url { try? data.write(to: url, options: .atomic) }
         }
         if let window = webView?.window { panel.beginSheetModal(for: window, completionHandler: save) } else { save(panel.runModal()) }
         #endif

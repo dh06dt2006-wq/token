@@ -55,10 +55,10 @@ async function readBytes(root, { path: p }) {
   return { base64: (await fs.promises.readFile(full)).toString("base64"), size: st.size };
 }
 
-async function write(root, { path: p, content }) {
+async function write(root, { path: p, content, base64 }) {
   const full = resolveIn(root, p);
   await fs.promises.mkdir(path.dirname(full), { recursive: true });
-  await fs.promises.writeFile(full, String(content ?? ""), "utf8");
+  await fs.promises.writeFile(full, base64 ? Buffer.from(base64, "base64") : String(content ?? ""), base64 ? undefined : "utf8");
   return { ok: true };
 }
 

@@ -105,7 +105,7 @@ final class AppSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionDataDelega
         req.httpMethod = original.httpMethod ?? "GET"
         for (key, value) in original.allHTTPHeaderFields ?? [:] {
             let k = key.lowercased()
-            if k == "authorization" || k == "content-type" || k == "accept" {
+            if ["authorization", "content-type", "accept", "mcp-session-id", "mcp-protocol-version", "last-event-id"].contains(k) {
                 req.setValue(value, forHTTPHeaderField: key)
             }
         }

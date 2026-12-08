@@ -75,8 +75,10 @@ before(async () => {
   });
   // The first load may already have saved default settings, so merge instead of "set if missing".
   await app.context().addInitScript((base) => {
-    const s = JSON.parse(localStorage.getItem("fptchat.settings") || "{}");
-    if (s.baseUrl !== base) localStorage.setItem("fptchat.settings", JSON.stringify({ ...s, baseUrl: base, model: "model-a" }));
+    try {
+      const s = JSON.parse(localStorage.getItem("fptchat.settings") || "{}");
+      if (s.baseUrl !== base) localStorage.setItem("fptchat.settings", JSON.stringify({ ...s, baseUrl: base, model: "model-a" }));
+    } catch {} // sandboxed frames (code runner, artifacts) have no storage
   }, apiUrl);
   page = await app.firstWindow();
   page.on("pageerror", (e) => errors.push(e.message));
@@ -181,6 +183,23 @@ test("workspace: pick a folder, the AI searches and edits a file in it (with con
     return native("fs", { ref: allWorkspaces()[0].ref, op: "readBytes", path: "../secrets.json" }).then(() => "read!", (e) => e.message);
   });
   assert.match(err, /\.\./);
+});
+
+test("MCP over stdio: the Windows shell runs a local server process", async () => {
+  const fixture = fileURLToPath(new URL("./fixtures/mcp-echo.mjs", import.meta.url));
+  const r = await page.evaluate(async ({ node, fixture }) => {
+    await (await import("/js/store.js")).setKV("mcpServers", [{ id: "s1", name: "Local Math", transport: "stdio", command: node, args: `"${fixture}"`, env: "GREETING=chao; ELECTRON_RUN_AS_NODE=1", enabled: true }]);
+    const { loadMcpTools } = await import("/js/features/mcp.js");
+    const tools = await loadMcpTools();
+    return { names: Object.keys(tools), out: await tools.mcp_local_math_add.run({ a: 2, b: 40 }) };
+  }, { node: process.execPath, fixture });
+  assert.deepEqual(r.names, ["mcp_local_math_add"]);
+  assert.equal(r.out.text, "42 chao");
+});
+
+test("code sandbox works inside the Windows shell", async () => {
+  const r = await page.evaluate(async () => (await import("/js/features/sandbox.js")).runJs("return [1,2,3].reduce((a,b)=>a+b)"));
+  assert.equal(r.result, 6);
 });
 
 test("no page errors", () => {

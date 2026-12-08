@@ -25,6 +25,7 @@
     "files": [
       "main.js",
       "fsops.js",
+      "mcp.js",
       "preload.js",
       "store.js",
       "tasks.js",

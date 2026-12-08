@@ -21,6 +21,7 @@ if (process.env.FPTCHAT_USER_DATA) app.setPath("userData", process.env.FPTCHAT_U
 const store = require("./store");
 const tasks = require("./tasks");
 const fsops = require("./fsops");
+const mcp = require("./mcp");
 
 protocol.registerSchemesAsPrivileged([
   { scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
@@ -109,7 +110,7 @@ async function proxy(req, url) {
   if (!target) return text(400, "Only https:// API URLs are allowed");
   const headers = {};
   for (const [k, v] of req.headers) {
-    if (["authorization", "content-type", "accept"].includes(k.toLowerCase())) headers[k] = v;
+    if (["authorization", "content-type", "accept", "mcp-session-id", "mcp-protocol-version", "last-event-id"].includes(k.toLowerCase())) headers[k] = v;
   }
   let body;
   const bodyId = url.searchParams.get("b");
@@ -165,7 +166,8 @@ async function handle(msg, sender) {
         filters: [{ name: ext.toUpperCase(), extensions: [ext] }, { name: "Tất cả", extensions: ["*"] }],
       });
       if (canceled || !filePath) return false;
-      await fs.promises.writeFile(filePath, String(msg.text ?? ""), "utf8");
+      if (msg.base64) await fs.promises.writeFile(filePath, Buffer.from(String(msg.base64), "base64"));
+      else await fs.promises.writeFile(filePath, String(msg.text ?? ""), "utf8");
       return true;
     }
     case "getSecret":
@@ -212,6 +214,12 @@ async function handle(msg, sender) {
       // Only folders the user picked in this app can be reached.
       if (!(store.getConfig().workspaces || []).includes(msg.ref)) throw new Error("Workspace chưa được cấp quyền trên máy này");
       return fsops.run(msg.ref, msg.op, msg);
+    case "mcpStdio":
+      if (!msg.server || !msg.server.command) throw new Error("Thiếu lệnh chạy máy chủ MCP");
+      return mcp.send(msg.server, msg.message);
+    case "mcpStop":
+      mcp.stop(msg.id);
+      return true;
     case "toggleLoginItem": {
       const on = !app.getLoginItemSettings().openAtLogin;
       app.setLoginItemSettings({ openAtLogin: on, args: ["--hidden"] });
@@ -355,7 +363,7 @@ app.whenReady().then(() => {
 });
 
 app.on("before-quit", () => { quitting = true; });
-app.on("will-quit", () => globalShortcut.unregisterAll());
+app.on("will-quit", () => { globalShortcut.unregisterAll(); mcp.stopAll(); });
 app.on("window-all-closed", () => { if (!tray) app.quit(); });
 app.on("activate", showWindow);
 

@@ -136,10 +136,10 @@ const handleOps = {
   async readBytes(root, { path }) {
     return (await fileAt(root, splitPath(path))).getFile();
   },
-  async write(root, { path, content }) {
+  async write(root, { path, content, base64 }) {
     const h = await fileAt(root, splitPath(path), true);
     const w = await h.createWritable();
-    await w.write(content);
+    await w.write(base64 ? b64ToBlob(base64) : content);
     await w.close();
     return { ok: true };
   },
@@ -214,6 +214,21 @@ async function confirmWrite(ws, path, content, verb) {
   if (ws.autoWrite) return true;
   const preview = content.length > 600 ? content.slice(0, 600) + "\n…" : content;
   return confirm(`AI muốn ${verb} file trong workspace “${ws.name}”:\n${path} (${content.length.toLocaleString("vi-VN")} ký tự)\n\n${preview}\n\nĐồng ý?`);
+}
+
+const blobToB64 = async (blob) => {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+
+/** Save a generated file (Blob) into the workspace, after asking. Returns true if written. */
+export async function writeWorkspaceFile(ws, path, blob) {
+  splitPath(path);
+  if (!ws.autoWrite && !confirm(`Lưu file vào workspace “${ws.name}”:\n${path} (${blob.size.toLocaleString("vi-VN")} byte)?`)) return false;
+  await op(ws, "write", { path, base64: await blobToB64(blob) });
+  return true;
 }
 
 // ---------------- tools for the model ----------------

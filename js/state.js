@@ -26,6 +26,7 @@ export const settings = Object.assign(
     sttModel: "",
     voiceLang: "vi-VN",
     workspaceId: "",
+    skills: [],
     compareModel: "",
     notifyOn: false,
     lockOn: false,

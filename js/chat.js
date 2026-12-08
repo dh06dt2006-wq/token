@@ -6,7 +6,7 @@ import { complete } from "./api.js";
 import { generate, buildMessages, splitThinking } from "./agent.js";
 import { renderMarkdown, escapeHtml } from "./markdown.js";
 import { $, el, ICON, uid, toast, copyText, isMobile, actionMenu, promptText, fmtTime, fmtNum, estimateTokens, download } from "./ui.js";
-import { haptic } from "./native.js";
+import { haptic, NATIVE, native } from "./native.js";
 import { addFiles, renderAttachments, fileChip } from "./features/files.js";
 import { openArtifact } from "./features/artifacts.js";
 import { speak, toggleDictation, dictationAvailable } from "./features/voice.js";
@@ -53,7 +53,7 @@ export function openConv(id) {
 function ensureConv(text) {
   if (state.current) return state.current;
   const project = findProject(state.projectId);
-  const conv = newConv({ title: (text || "Cuộc trò chuyện mới").slice(0, 60), projectId: project?.id || null, model: settings.model, workspaceId: findWorkspace(settings.workspaceId)?.id || null });
+  const conv = newConv({ title: (text || "Cuộc trò chuyện mới").slice(0, 60), projectId: project?.id || null, model: settings.model, workspaceId: findWorkspace(settings.workspaceId)?.id || null, skills: [...(settings.skills || [])] });
   put("convs", conv);
   state.current = conv;
   history.replaceState(null, "", "#" + conv.id);
@@ -189,6 +189,7 @@ export function fillAssistant(node, msg, streaming) {
   }
   html += renderMarkdown(answer);
   if (msg.images?.length) html += `<div class="gen-imgs">${msg.images.map((u) => `<a href="${escapeHtml(u)}" target="_blank"><img src="${escapeHtml(u)}" alt="Ảnh được tạo"></a>`).join("")}</div>`;
+  if (msg.outFiles?.length) html += `<div class="out-files">${msg.outFiles.map((f, i) => `<a class="out-file" href="${escapeHtml(f.dataUrl)}" download="${escapeHtml(f.name)}" data-i="${i}">${ICON.file}<span><b>${escapeHtml(f.name)}</b><small>${fmtNum(Math.ceil(f.size / 1024))} KB${f.savedTo ? " · đã lưu vào " + escapeHtml(f.savedTo) : ""}</small></span>${ICON.arrowDown}</a>`).join("")}</div>`;
   if (msg.sources?.length) html += `<div class="sources"><b>Nguồn</b>${msg.sources.map((s) => `<a href="${escapeHtml(s.url)}" target="_blank" rel="noopener"><span>${s.n}</span>${escapeHtml(s.title || s.url)}</a>`).join("")}</div>`;
   if (msg.error) html += `<div class="err">${escapeHtml(msg.error)}</div>`;
   if (msg.stopped && !streaming) html += `<div class="muted small">⏹ Đã dừng</div>`;
@@ -489,6 +490,13 @@ export function exportConvMarkdown(conv) {
 }
 
 export function initChat() {
+  // Files the AI created: the app shells save them through a native "Save as" dialog.
+  $("#messages").addEventListener("click", (e) => {
+    const a = e.target.closest("a.out-file");
+    if (!a || !NATIVE) return;
+    e.preventDefault();
+    native("export", { filename: a.getAttribute("download"), base64: a.href.split(",")[1] }).catch((err) => toast(err.message));
+  });
   const input = $("#input");
   input.addEventListener("input", autoGrow);
   input.addEventListener("keydown", (e) => {
