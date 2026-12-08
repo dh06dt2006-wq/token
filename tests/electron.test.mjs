@@ -60,8 +60,10 @@ before(async () => {
     args: [DESKTOP, "--no-sandbox"],
     env: { ...process.env, FPTCHAT_USER_DATA: userData, FPTCHAT_TEST: "1", FPTCHAT_ALLOW_MULTI: "1" },
   });
+  // The first load may already have saved default settings, so merge instead of "set if missing".
   await app.context().addInitScript((base) => {
-    if (!localStorage.getItem("fptchat.settings")) localStorage.setItem("fptchat.settings", JSON.stringify({ baseUrl: base, model: "model-a" }));
+    const s = JSON.parse(localStorage.getItem("fptchat.settings") || "{}");
+    if (s.baseUrl !== base) localStorage.setItem("fptchat.settings", JSON.stringify({ ...s, baseUrl: base, model: "model-a" }));
   }, apiUrl);
   page = await app.firstWindow();
   page.on("pageerror", (e) => errors.push(e.message));
