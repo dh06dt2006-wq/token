@@ -48,6 +48,45 @@ lỗi kiểu `Failed to fetch` / `Load failed`, hãy dùng proxy nhỏ trong `pr
 Proxy chỉ chuyển tiếp request tới `token-api.fpt.ai` và thêm header CORS; API key vẫn do app gửi,
 proxy không lưu lại. Nên điền `ALLOWED_ORIGINS` bằng domain app của bạn để người khác không dùng ké.
 
+## App gốc cho iOS & macOS 🍎
+
+Thư mục `apple/` là app SwiftUI dùng chung cho **iPhone/iPad** và **Mac**. App nhúng chính
+giao diện web ở trên vào WKWebView. Mọi lệnh gọi API đi qua lớp Swift (URLSession), nên
+**không bị lỗi CORS** và **không cần proxy**.
+
+### Tải bản build sẵn (không cần Mac)
+Mỗi lần push, GitHub Actions (`.github/workflows/apple.yml`) build trên máy macOS và đính kèm:
+- `FPTChat-macOS` → file `FPTChat-macOS.zip`
+- `FPTChat-iOS-unsigned` → file `FPTChat-iOS-unsigned.ipa`
+
+Vào tab **Actions** của repo → chọn lần chạy mới nhất có dấu ✅ → kéo xuống mục **Artifacts**.
+
+**macOS:** giải nén → kéo `FPTChat.app` vào Applications. App chỉ được ký ad-hoc, nên lần đầu
+macOS sẽ chặn. Chuột phải → **Open** → **Open**. Nếu vẫn bị chặn, vào **System Settings → Privacy & Security → Open Anyway**,
+hoặc chạy `xattr -cr /Applications/FPTChat.app` trong Terminal.
+
+**iPhone:** file `.ipa` chưa ký, phải ký bằng Apple ID của bạn trước khi cài:
+1. Cài [Sideloadly](https://sideloadly.io) (Windows hoặc Mac), cắm iPhone vào máy bằng cáp.
+2. Kéo file `.ipa` vào Sideloadly, nhập Apple ID → **Start**.
+3. Trên iPhone: **Cài đặt → Cài đặt chung → VPN & Quản lý thiết bị** → tin cậy Apple ID của bạn.
+4. iOS 16 trở lên: bật **Cài đặt → Quyền riêng tư & Bảo mật → Chế độ nhà phát triển**.
+
+Với Apple ID miễn phí, app hết hạn sau **7 ngày**, khi đó cần ký lại. Tài khoản Apple Developer
+($99/năm) cho thời hạn 1 năm và có thể phát hành qua TestFlight.
+
+### Tự build bằng Xcode (cần máy Mac)
+```bash
+brew install xcodegen
+cd apple && xcodegen generate
+open FPTChat.xcodeproj
+```
+- **Mac:** chọn scheme `FPTChat_macOS` → ⌘R.
+- **iPhone:** chọn scheme `FPTChat_iOS`, cắm iPhone vào, vào **Signing & Capabilities** chọn Team
+  (Apple ID của bạn), đổi Bundle Identifier nếu báo trùng → ⌘R.
+
+Web app (`index.html`, `app.js`, …) vẫn là một bộ code duy nhất. Sửa web là cả bản PWA lẫn app gốc
+đều được cập nhật ở lần build tiếp theo.
+
 ## Bảo mật
 API key được lưu trong `localStorage` của trình duyệt trên chính điện thoại bạn. Đừng chia sẻ
 URL app kèm máy đã đăng nhập, và đừng commit API key vào repo.
@@ -62,4 +101,6 @@ sw.js                 service worker (cache giao diện)
 manifest.webmanifest  thông tin PWA
 icons/                icon app
 proxy/worker.js       CORS proxy (tuỳ chọn) cho Cloudflare Workers
+apple/                app gốc iOS + macOS (SwiftUI, XcodeGen)
+.github/workflows/    build app iOS/macOS trên GitHub Actions
 ```
