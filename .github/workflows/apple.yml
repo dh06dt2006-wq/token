@@ -1,4 +1,4 @@
-name: Build iOS & macOS apps
+name: Build & test
 
 on:
   push:
@@ -7,12 +7,30 @@ on:
       - "*.html"
       - "*.js"
       - "*.css"
+      - "js/**"
+      - "vendor/**"
       - "icons/**"
+      - "tests/**"
+      - "package.json"
       - ".github/workflows/apple.yml"
   workflow_dispatch:
 
 jobs:
-  build:
+  web-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright + Chromium
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: Run end-to-end tests
+        run: node --test tests/e2e.test.mjs
+
+  apple:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -27,8 +45,9 @@ jobs:
           set -o pipefail
           xcodebuild -project apple/FPTChat.xcodeproj -scheme FPTChat_macOS -configuration Release \
             -destination 'generic/platform=macOS' -derivedDataPath build \
-            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
-            build | tail -n 60
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= CODE_SIGN_ENTITLEMENTS= \
+            build 2>&1 | grep -E "error:|warning: .*\.swift|BUILD (SUCCEEDED|FAILED)" || true
+          test -d build/Build/Products/Release/FPTChat.app
           ditto -c -k --keepParent build/Build/Products/Release/FPTChat.app FPTChat-macOS.zip
 
       - name: Build iOS app (unsigned .ipa, for sideloading)
@@ -37,7 +56,8 @@ jobs:
           xcodebuild -project apple/FPTChat.xcodeproj -scheme FPTChat_iOS -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-            build | tail -n 60
+            build 2>&1 | grep -E "error:|warning: .*\.swift|BUILD (SUCCEEDED|FAILED)" || true
+          test -d build/Build/Products/Release-iphoneos/FPTChat.app
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/FPTChat.app Payload/
           zip -qry FPTChat-iOS-unsigned.ipa Payload

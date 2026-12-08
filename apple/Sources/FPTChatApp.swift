@@ -1,27 +1,101 @@
 import SwiftUI
+import UserNotifications
+#if os(iOS)
+import UIKit
+
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        return true
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound, .list])
+    }
+}
+#endif
 
 @main
 struct FPTChatApp: App {
+    #if os(iOS)
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    #else
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    #endif
+    @Environment(\.scenePhase) private var scenePhase
+    @StateObject private var lock = AppLock.shared
+    @State private var wasBackground = true
+
     var body: some Scene {
-        WindowGroup {
-            ChatWebView()
+        WindowGroup(id: "main") {
+            ZStack {
+                ChatWebView()
+                #if os(iOS)
+                    // Draw under the notch / home indicator (the page uses CSS safe-area insets),
+                    // but still shrink above the keyboard.
+                    .ignoresSafeArea(.container, edges: .all)
+                #endif
+                if lock.locked { LockView(lock: lock) }
+            }
             #if os(iOS)
-                // Let the web page draw under the notch / home indicator (it uses CSS safe-area insets),
-                // but still shrink above the keyboard.
-                .ignoresSafeArea(.container, edges: .all)
-                .background(Color.appBackground.ignoresSafeArea())
+            .background(Color.appBackground.ignoresSafeArea())
             #else
-                .frame(minWidth: 420, minHeight: 560)
+            .frame(minWidth: 420, minHeight: 560)
+            .background(OpenWindowCapture())
             #endif
+            .onOpenURL { Bridge.shared.handle(url: $0) }
         }
+        .onChange(of: scenePhase) { phase in
+            switch phase {
+            case .background:
+                wasBackground = true
+                lock.lockIfEnabled()
+            case .active:
+                if wasBackground && lock.locked { lock.unlock() }
+                wasBackground = false
+                Bridge.shared.collectSharedContent()
+                Task { await TaskRunner.shared.runDue() }
+            default:
+                break
+            }
+        }
+        #if os(iOS)
+        .backgroundTask(.appRefresh(TaskRunner.refreshID)) {
+            await TaskRunner.shared.runDue()
+        }
+        #endif
         #if os(macOS)
         .defaultSize(width: 1100, height: 760)
         .commands {
-            CommandGroup(replacing: .newItem) {}
+            CommandGroup(replacing: .newItem) {
+                Button("Cuộc trò chuyện mới") { Bridge.shared.emit("newChat") }
+                    .keyboardShortcut("n")
+            }
+            CommandGroup(replacing: .appSettings) {
+                Button("Cài đặt…") { Bridge.shared.emit("openSettings") }
+                    .keyboardShortcut(",")
+            }
+        }
+        #endif
+
+        #if os(macOS)
+        MenuBarExtra("FPT Chat", systemImage: "sparkles") {
+            MenuBarContent()
         }
         #endif
     }
 }
+
+#if os(macOS)
+/// Remembers SwiftUI's openWindow action so the hotkey can re-open a closed window.
+private struct OpenWindowCapture: View {
+    @Environment(\.openWindow) private var openWindow
+    var body: some View {
+        Color.clear.onAppear { MacSupport.openWindow = openWindow }
+    }
+}
+#endif
 
 extension Color {
     /// Matches --bg in style.css (light #F5F4EE / dark #262624).
@@ -35,7 +109,6 @@ extension Color {
 }
 
 #if os(iOS)
-import UIKit
 extension UIColor {
     static let appBackground = UIColor { trait in
         trait.userInterfaceStyle == .dark

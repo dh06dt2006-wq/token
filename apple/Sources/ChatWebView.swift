@@ -35,6 +35,12 @@ private final class WeakReplyHandler: NSObject, WKScriptMessageHandlerWithReply 
 final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
     let schemeHandler = AppSchemeHandler()
     weak var webView: WKWebView?
+    var isReady = false
+
+    override init() {
+        super.init()
+        Bridge.shared.register(self)
+    }
 
     func makeWebView() -> WKWebView {
         let config = WKWebViewConfiguration()
@@ -74,6 +80,9 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         switch action {
         case "stashBody":
             reply(schemeHandler.stash(body: body["body"] as? String ?? ""), nil)
+        case "ready":
+            Bridge.shared.pageReady(self)
+            reply(true, nil)
         case "copy":
             let text = body["text"] as? String ?? ""
             #if os(iOS)
@@ -86,9 +95,83 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         case "export":
             exportFile(name: body["filename"] as? String ?? "export.json", text: body["text"] as? String ?? "")
             reply(true, nil)
+        case "getSecret":
+            reply(Keychain.get(body["name"] as? String ?? "") ?? NSNull(), nil)
+        case "setSecret":
+            Keychain.set(body["name"] as? String ?? "", body["value"] as? String)
+            reply(true, nil)
+        case "syncConfig":
+            if let v = body["baseUrl"] as? String { Prefs.defaults.set(v, forKey: "baseUrl") }
+            if let v = body["lockOn"] as? Bool { Prefs.defaults.set(v, forKey: "lockOn") }
+            if let v = body["haptics"] as? Bool { Prefs.defaults.set(v, forKey: "haptics") }
+            reply(true, nil)
+        case "haptic":
+            haptic(body["kind"] as? String ?? "light")
+            reply(true, nil)
+        case "notify":
+            Notifier.requestAuthorization()
+            Notifier.post(title: body["title"] as? String ?? "FPT Chat", body: body["body"] as? String ?? "")
+            reply(true, nil)
+        case "print":
+            printPage()
+            reply(true, nil)
+        case "dictateStart":
+            Dictation.shared.start(
+                onText: { [weak self] text, final in self?.emit("dictation", ["text": text, "final": final]) },
+                onEnd: { [weak self] in self?.emit("dictationEnd", [:]) },
+                completion: { ok, error in reply(ok, error) })
+        case "dictateStop":
+            Dictation.shared.stop()
+            reply(true, nil)
+        case "syncTasks":
+            TaskRunner.shared.sync(body["tasks"] ?? [])
+            Task { await TaskRunner.shared.runDue() }
+            reply(true, nil)
+        case "takeResults":
+            reply(TaskRunner.shared.takeResults(), nil)
+        case "toggleLoginItem":
+            #if os(macOS)
+            reply(MacSupport.toggleLoginItem(), nil)
+            #else
+            reply(false, nil)
+            #endif
         default:
             reply(nil, "unknown action")
         }
+    }
+
+    /// Event to this page only (dictation belongs to the page that started it).
+    private func emit(_ name: String, _ payload: [String: Any]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: payload), let json = String(data: data, encoding: .utf8) else { return }
+        webView?.evaluateJavaScript("window.__native && window.__native.emit(\"\(name)\", \(json))")
+    }
+
+    private func haptic(_ kind: String) {
+        #if os(iOS)
+        guard Prefs.hapticsOn else { return }
+        switch kind {
+        case "success": UINotificationFeedbackGenerator().notificationOccurred(.success)
+        case "error": UINotificationFeedbackGenerator().notificationOccurred(.error)
+        default: UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        }
+        #endif
+    }
+
+    private func printPage() {
+        guard let web = webView else { return }
+        #if os(iOS)
+        let pc = UIPrintInteractionController.shared
+        pc.printFormatter = web.viewPrintFormatter()
+        pc.present(animated: true)
+        #else
+        let op = web.printOperation(with: NSPrintInfo.shared)
+        op.view?.frame = web.bounds
+        if let window = web.window {
+            op.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+        } else {
+            op.run()
+        }
+        #endif
     }
 
     private func exportFile(name: String, text: String) {

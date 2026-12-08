@@ -160,7 +160,10 @@ async function takeNativeResults() {
     await put("convs", conv);
     finishRun(task, r.at, !r.error, r.error);
   }
-  if (results.length) document.dispatchEvent(new Event("convs-change"));
+  if (results.length) {
+    document.dispatchEvent(new Event("convs-change"));
+    syncNative();
+  }
 }
 
 export function initScheduler() {
