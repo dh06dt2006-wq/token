@@ -237,7 +237,9 @@ test("remote access: a phone browser uses the computer's data, API key and works
     assert.equal(call.auth, "Bearer sk-win");
     // …and the conversation shows up on the computer.
     await page.waitForFunction(async () => (await import("/js/store.js")).data.convs.some((c) => Object.values(c.nodes).some((n) => n.content === "Từ điện thoại")), null, { timeout: 5000 });
-    // A change on the computer reaches the phone live.
+    // A change on the computer reaches the phone live (after the phone's automatic title has landed,
+    // so the two edits don't race).
+    await page.waitForFunction(async () => (await import("/js/store.js")).data.convs.some((c) => c.title === "Tiêu đề Windows" && Object.values(c.nodes).some((n) => n.content === "Từ điện thoại")), null, { timeout: 10000 });
     await page.evaluate(async () => {
       const { data, put } = await import("/js/store.js");
       const c = data.convs.find((x) => Object.values(x.nodes).some((n) => n.content === "Từ điện thoại"));
