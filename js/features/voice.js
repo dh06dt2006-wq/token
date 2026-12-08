@@ -44,7 +44,7 @@ export async function toggleDictation(onText, onState) {
   if (active) { active.stop(); return; }
   if (NATIVE_DICTATION) {
     nativeCb = { onText, onState };
-    const ok = await native("dictateStart").catch((e) => { toast(String(e.message || e)); return false; });
+    const ok = await native("dictateStart", { lang: settings.voiceLang || "vi-VN" }).catch((e) => { toast(String(e.message || e)); return false; });
     if (!ok) { nativeCb = null; return onState(false); }
     active = { stop: () => native("dictateStop") };
     onState(true);
@@ -52,7 +52,7 @@ export async function toggleDictation(onText, onState) {
   }
   if (SR) {
     const rec = new SR();
-    rec.lang = "vi-VN";
+    rec.lang = settings.voiceLang || "vi-VN";
     rec.interimResults = true;
     rec.continuous = true;
     let finalText = "";

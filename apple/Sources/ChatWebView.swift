@@ -117,6 +117,7 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
             reply(true, nil)
         case "dictateStart":
             Dictation.shared.start(
+                lang: body["lang"] as? String ?? "vi-VN",
                 onText: { [weak self] text, final in self?.emit("dictation", ["text": text, "final": final]) },
                 onEnd: { [weak self] in self?.emit("dictationEnd", [:]) },
                 completion: { ok, error in reply(ok, error) })

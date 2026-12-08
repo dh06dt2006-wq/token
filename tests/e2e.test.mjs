@@ -213,3 +213,17 @@ test("PDF attachments are converted to text", () => withApp({}, async ({ page, c
   await sendMessage(page, "Đọc file");
   assert.match(log.filter((b) => b.stream).at(-1).messages.at(-1).content, /PDF-778899/);
 }));
+
+test("settings: saved API key is shown masked and kept unless replaced", () => withApp({ settings: { apiKey: "sk-abcdef1234567890wxyz" } }, async ({ page }) => {
+  await page.click("#openSettings");
+  const key = page.locator(".settings input.mono").first();
+  assert.equal(await key.inputValue(), "sk-abc••••••••wxyz");
+  await page.click(".settings button[type=submit]");
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("fptchat.settings")).apiKey), "sk-abcdef1234567890wxyz");
+  await page.click("#openSettings");
+  await key.click();
+  await page.keyboard.type("sk-new-key-0000");
+  assert.equal(await key.inputValue(), "sk-new-key-0000");
+  await page.click(".settings button[type=submit]");
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("fptchat.settings")).apiKey), "sk-new-key-0000");
+}));

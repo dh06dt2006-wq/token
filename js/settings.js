@@ -13,11 +13,29 @@ import { renderSidebar } from "./sidebar.js";
 import { syncNative } from "./features/scheduler.js";
 
 const field = (label, input, hint) => el("label", {}, label, input, hint && el("small", { class: "muted", text: hint }));
+/** "sk-abcd••••••wxyz": enough to recognise a saved key without showing it. */
+export function maskKey(k) {
+  if (!k) return "";
+  if (k.length <= 10) return k.slice(0, 2) + "•".repeat(6) + k.slice(-2);
+  return k.slice(0, 6) + "•".repeat(8) + k.slice(-4);
+}
+
+/** Secret input that shows a saved value masked; typing replaces it. `.secret()` returns the value to keep. */
+function secretInput(saved, placeholder) {
+  const masked = maskKey(saved);
+  const input = el("input", { class: "field mono", type: "text", autocomplete: "off", spellcheck: false, placeholder, value: masked });
+  // Editing a masked value makes no sense: start from empty.
+  input.addEventListener("focus", () => { if (masked && input.value === masked) input.select(); });
+  input.addEventListener("beforeinput", () => { if (masked && input.value === masked) input.value = ""; });
+  input.secret = () => (masked && input.value === masked ? saved : input.value.trim());
+  return input;
+}
+
 const check = (label, key, onChange) => el("label", { class: "check" },
   el("input", { type: "checkbox", checked: !!settings[key], onchange: (e) => { settings[key] = e.target.checked; onChange?.(e.target.checked); } }), " " + label);
 
 export function openSettings() {
-  const key = el("input", { class: "field", type: "password", autocomplete: "off", placeholder: "sk-…", value: settings.apiKey });
+  const key = secretInput(settings.apiKey, "sk-…");
   const base = el("input", { class: "field", type: "url", placeholder: DEFAULT_BASE, value: settings.baseUrl });
   const system = el("textarea", { class: "field", rows: 4, placeholder: "Bạn là một trợ lý hữu ích, trả lời bằng tiếng Việt." });
   system.value = settings.system;
@@ -25,20 +43,24 @@ export function openSettings() {
   const temp = el("input", { type: "range", min: 0, max: 2, step: 0.1, value: settings.temperature, oninput: (e) => (tempOut.textContent = e.target.value) });
   const max = el("input", { class: "field", type: "number", min: 1, placeholder: "mặc định", value: settings.maxTokens });
   const titleModel = el("input", { class: "field", list: "modelDatalist", placeholder: "(dùng model đang chat)", value: settings.titleModel });
-  const tavily = el("input", { class: "field", type: "password", autocomplete: "off", placeholder: "tvly-…", value: settings.tavilyKey });
+  const tavily = secretInput(settings.tavilyKey, "tvly-…");
+  const voiceLang = el("select", { class: "field" },
+    ...[["vi-VN", "Tiếng Việt"], ["en-US", "English (US)"], ["en-GB", "English (UK)"], ["ja-JP", "日本語"], ["ko-KR", "한국어"], ["zh-CN", "中文"], ["fr-FR", "Français"]]
+      .map(([v, t]) => el("option", { value: v, text: t, selected: settings.voiceLang === v })));
   const fetchProxy = el("input", { class: "field", type: "url", placeholder: "https://<worker>.workers.dev", value: settings.fetchProxy });
   const imageModel = el("input", { class: "field", list: "modelDatalist", placeholder: "(tắt)", value: settings.imageModel });
   const sttModel = el("input", { class: "field", list: "modelDatalist", placeholder: "(tắt)", value: settings.sttModel });
   const testOut = el("p", { class: "muted small" });
 
   const read = () => {
-    settings.apiKey = key.value.trim();
+    settings.apiKey = key.secret();
     settings.baseUrl = base.value.trim() || DEFAULT_BASE;
     settings.system = system.value;
     settings.temperature = Number(temp.value);
     settings.maxTokens = max.value;
     settings.titleModel = titleModel.value.trim();
-    settings.tavilyKey = tavily.value.trim();
+    settings.tavilyKey = tavily.secret();
+    settings.voiceLang = voiceLang.value;
     settings.fetchProxy = fetchProxy.value.trim();
     settings.imageModel = imageModel.value.trim();
     settings.sttModel = sttModel.value.trim();
@@ -66,8 +88,8 @@ export function openSettings() {
   const form = el("form", { class: "stack settings", method: "dialog" },
     el("section", {},
       el("h3", { text: "Kết nối" }),
-      field("API Key", el("div", { class: "row" }, key, el("button", { type: "button", class: "btn ghost", text: "Hiện", onclick: (e) => { key.type = key.type === "password" ? "text" : "password"; e.target.textContent = key.type === "password" ? "Hiện" : "Ẩn"; } })),
-        NATIVE ? (PLATFORM === "windows" ? "Lưu mã hoá (Windows DPAPI) trên máy này." : "Lưu trong Keychain trên thiết bị này.") : "Chỉ lưu trên trình duyệt này, chỉ gửi tới API."),
+      field("API Key", el("div", { class: "row" }, key, settings.apiKey && el("button", { type: "button", class: "btn ghost", text: "Đổi", onclick: () => { key.value = ""; key.focus(); } })),
+        (settings.apiKey ? "Key đã lưu chỉ hiện phần đầu và cuối. Bấm Đổi để nhập key mới. " : "") + (NATIVE ? (PLATFORM === "windows" ? "Lưu mã hoá (Windows DPAPI) trên máy này." : "Lưu trong Keychain trên thiết bị này.") : "Chỉ lưu trên trình duyệt này, chỉ gửi tới API.")),
       field("Base URL", base, NATIVE ? null : "Nếu trình duyệt báo lỗi CORS, đổi sang URL của proxy (xem README)."),
       el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Kiểm tra kết nối", onclick: test })), testOut),
     el("section", {},
@@ -77,6 +99,7 @@ export function openSettings() {
       check("Tự đặt tiêu đề cuộc trò chuyện", "autoTitle"),
       field("Model đặt tiêu đề", titleModel, "Nên dùng model nhỏ, rẻ, nhanh."),
       check("Nhấn Enter để gửi (Shift+Enter xuống dòng)", "enterToSend"),
+      field("Ngôn ngữ nhập bằng giọng nói", voiceLang, "Ngôn ngữ bạn nói khi bấm micro, không phụ thuộc ngôn ngữ của máy."),
       el("div", { class: "row wrap" },
         el("button", { type: "button", class: "btn ghost", text: "🧠 Bộ nhớ…", onclick: openMemory }),
         el("button", { type: "button", class: "btn ghost", text: "🎨 Phong cách…", onclick: manageStyles }),
@@ -106,7 +129,7 @@ export function openSettings() {
     el("div", { class: "row sticky-foot" }, el("button", { type: "submit", class: "btn primary", text: "Lưu" })));
 
   form.addEventListener("submit", () => {
-    const changed = key.value.trim() !== settings.apiKey || base.value.trim() !== settings.baseUrl;
+    const changed = key.secret() !== settings.apiKey || base.value.trim() !== settings.baseUrl;
     read();
     saveSettings();
     toast("Đã lưu cài đặt");

@@ -2,7 +2,8 @@ import Foundation
 import Speech
 import AVFoundation
 
-/// Speech-to-text with Apple's on-device/online recognizer (Vietnamese by default).
+/// Speech-to-text with Apple's recognizer, in the language chosen in the app's settings
+/// (Vietnamese by default, whatever the phone's own language is).
 /// WKWebView has no Web Speech API, so the page asks the native side to dictate.
 final class Dictation {
     static let shared = Dictation()
@@ -15,7 +16,7 @@ final class Dictation {
 
     var isRunning: Bool { task != nil }
 
-    func start(onText: @escaping (String, Bool) -> Void, onEnd: @escaping () -> Void, completion: @escaping (Bool, String?) -> Void) {
+    func start(lang: String = "vi-VN", onText: @escaping (String, Bool) -> Void, onEnd: @escaping () -> Void, completion: @escaping (Bool, String?) -> Void) {
         if isRunning { stop() }
         SFSpeechRecognizer.requestAuthorization { status in
             DispatchQueue.main.async {
@@ -23,7 +24,7 @@ final class Dictation {
                 Self.requestMicrophone { granted in
                     guard granted else { return completion(false, "Chưa cấp quyền Micro.") }
                     do {
-                        try self.begin(onText: onText, onEnd: onEnd)
+                        try self.begin(lang: lang, onText: onText, onEnd: onEnd)
                         completion(true, nil)
                     } catch {
                         completion(false, error.localizedDescription)
@@ -41,10 +42,13 @@ final class Dictation {
         #endif
     }
 
-    private func begin(onText: @escaping (String, Bool) -> Void, onEnd: @escaping () -> Void) throws {
-        let locale = Locale(identifier: Locale.preferredLanguages.first?.hasPrefix("vi") == false && Locale.preferredLanguages.first?.hasPrefix("en") == true ? "en-US" : "vi-VN")
-        guard let recognizer = SFSpeechRecognizer(locale: locale) ?? SFSpeechRecognizer(), recognizer.isAvailable else {
-            throw NSError(domain: "Dictation", code: 1, userInfo: [NSLocalizedDescriptionKey: "Nhận dạng giọng nói hiện không khả dụng."])
+    private func begin(lang: String, onText: @escaping (String, Bool) -> Void, onEnd: @escaping () -> Void) throws {
+        // Never fall back to the device language: an English phone would then "hear" Vietnamese as English.
+        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: lang)) else {
+            throw NSError(domain: "Dictation", code: 1, userInfo: [NSLocalizedDescriptionKey: "Thiết bị không hỗ trợ nhận dạng ngôn ngữ \(lang)."])
+        }
+        guard recognizer.isAvailable else {
+            throw NSError(domain: "Dictation", code: 2, userInfo: [NSLocalizedDescriptionKey: "Nhận dạng giọng nói \(lang) cần kết nối mạng hoặc chưa sẵn sàng."])
         }
         #if os(iOS)
         let audio = AVAudioSession.sharedInstance()
@@ -53,6 +57,8 @@ final class Dictation {
         #endif
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
+        req.taskHint = .dictation
+        if #available(iOS 16, macOS 13, *) { req.addsPunctuation = true }
         request = req
         self.onEnd = onEnd
         session += 1

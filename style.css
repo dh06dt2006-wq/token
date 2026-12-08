@@ -382,3 +382,4 @@ code.math { color: var(--accent-2); }
   .thinking { display: none; }
 }
 .settings p:empty { display: none; }
+.field.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .02em; }

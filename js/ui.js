@@ -47,9 +47,10 @@ export const ICON = {
   tool: '<svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg>',
 };
 
-let toastTimer;
+let toastTimer, toastEl;
 export function toast(msg, ms = 2600) {
-  const t = $("#toast");
+  // Keep our own reference: the element may sit inside a dialog that was closed and removed.
+  const t = (toastEl ||= $("#toast"));
   // Modal <dialog>s sit in the top layer, so show the toast inside the topmost open one.
   const host = [...document.querySelectorAll("dialog[open]")].pop() || document.body;
   if (t.parentNode !== host) host.append(t);

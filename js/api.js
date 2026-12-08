@@ -148,6 +148,7 @@ export async function transcribe(blob) {
   const fd = new FormData();
   fd.append("file", blob, "speech.webm");
   fd.append("model", settings.sttModel);
+  fd.append("language", (settings.voiceLang || "vi-VN").slice(0, 2));
   const res = await ensureOk(await proxyFetch(apiUrl("/audio/transcriptions"), { method: "POST", headers: { Authorization: `Bearer ${settings.apiKey}` }, body: fd }));
   return (await res.json()).text || "";
 }

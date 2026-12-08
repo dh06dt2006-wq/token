@@ -24,6 +24,7 @@ export const settings = Object.assign(
     fetchProxy: "",
     imageModel: "",
     sttModel: "",
+    voiceLang: "vi-VN",
     compareModel: "",
     notifyOn: false,
     lockOn: false,
