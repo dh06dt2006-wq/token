@@ -5,6 +5,7 @@
   "scripts": {
     "start": "node tests/serve.mjs",
     "test": "node --test tests/e2e.test.mjs",
+    "test:security": "node --test tests/security.test.mjs",
     "test:desktop": "node --test tests/electron.test.mjs"
   },
   "devDependencies": {

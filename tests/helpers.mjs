@@ -36,6 +36,7 @@ const textChunks = (text, finish = "stop", extra = {}) => [
  *   "ERR"   -> HTTP 500
  *   "MERMAID" -> answer containing a mermaid block
  *   "CALLTOOL {"name":…,"args":{…}}" -> calls that tool once, then answers "Xong: <tool result>"
+ *   "ECHO:<text>" -> answers exactly <text> (a model that was manipulated into writing an attack)
  * Non-streaming requests (title generation) return {title}.
  */
 export async function mockApi(page, log = []) {
@@ -78,6 +79,7 @@ export async function mockApi(page, log = []) {
       const cont = msgs.at(-1).content.startsWith("Tiếp tục");
       return r.fulfill({ headers, body: sse(cont ? textChunks(" phần hai.") : textChunks("Phần một", "length")) });
     }
+    if (text.startsWith("ECHO:")) return r.fulfill({ headers, body: sse(textChunks(text.slice(5))) });
     if (text.includes("MERMAID")) return r.fulfill({ headers, body: sse(textChunks("Sơ đồ:\n\n```mermaid\ngraph TD; A-->B\n```\n")) });
     const answer = `<think>suy nghĩ</think>Trả lời từ **${body.model}** (${msgs.length} msg). Công thức $E=mc^2$.\n\n\`\`\`python\nprint("hi")\n\`\`\``;
     return r.fulfill({ headers, body: sse(textChunks(answer)) });

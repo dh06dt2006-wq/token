@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<!-- Artifact preview frame (js/features/artifacts.js). Loaded in <iframe sandbox="allow-scripts">, so it
+     has an opaque origin: no access to the app's storage, API key or conversations. This CSP stays in force
+     after the artifact is written in, and gives it no way to send data anywhere: no fetch/XHR/WebSocket,
+     no remote images, no forms. Scripts and styles may come from a few public CDNs that artifacts use. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com https://cdn.tailwindcss.com; style-src 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com https://fonts.googleapis.com; font-src data: https://fonts.gstatic.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; img-src data: blob:; media-src data: blob:; connect-src 'none'; form-action 'none'; frame-src 'none'; worker-src blob:; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<script>
+  addEventListener("message", (e) => {
+    if (e.source !== parent || typeof e.data?.html !== "string") return;
+    document.open();
+    document.write(e.data.html);
+    document.close();
+  }, { once: true });
+  parent.postMessage({ artifactReady: true }, "*");
+</script>

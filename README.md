@@ -175,13 +175,44 @@ npm run dist     # build bản cài (chạy trên Windows) → desktop/dist/
 ```
 
 ## Bảo mật
-API key đã lưu chỉ hiện phần đầu và cuối (ví dụ `sk-abc••••••••wxyz`). Trên trình duyệt, API key được lưu trong `localStorage` trên chính máy bạn. Trong app iOS/macOS, key nằm trong Keychain; trong app Windows, key được mã hoá bằng DPAPI. Đừng chia sẻ
-URL app kèm máy đã đăng nhập, và đừng commit API key vào repo.
+Không có hệ thống nào an toàn tuyệt đối. App được thiết kế theo nguyên tắc **phòng thủ nhiều lớp**: một lớp bị vượt qua thì các lớp sau vẫn chặn. Các kịch bản tấn công dưới đây đều có kiểm thử tự động (`tests/security.test.mjs` và phần "security" trong `tests/electron.test.mjs`).
+
+**Bí mật**
+- API key đã lưu chỉ hiện phần đầu và cuối (`sk-abc••••••••wxyz`). iOS/macOS: Keychain; Windows: mã hoá DPAPI; trình duyệt: `localStorage`, hoặc được mã hoá nếu bật mật khẩu dữ liệu.
+- **Mật khẩu bảo vệ dữ liệu** (Cài đặt → Bảo mật): mã hoá lịch sử, dự án, tác vụ, bộ nhớ, prompt, máy chủ MCP (và API key trên bản web) bằng AES‑256‑GCM, khoá dẫn xuất từ mật khẩu (PBKDF2‑SHA256, 600 000 vòng). App khoá khi mở và tự khoá khi không dùng. Quên mật khẩu thì mất dữ liệu.
+- File sao lưu (Xuất dữ liệu) không chứa token MCP và quyền thư mục. Khi nhập, máy chủ MCP ở trạng thái tắt.
+
+**Chống rò rỉ dữ liệu khi AI bị "dắt mũi" (prompt injection)**
+- Trang chạy dưới Content‑Security‑Policy: không inline script, không `eval`, ảnh chỉ từ app hoặc dữ liệu nhúng. Bản Windows thêm một lớp nữa: trang không tự kết nối được tới máy chủ nào khác.
+- Ảnh từ web trong câu trả lời **không tự tải** (một URL ảnh có thể mang dữ liệu đi). Ảnh hiện thành liên kết để bạn tự mở.
+- Xem trước artifact (HTML/SVG/Mermaid) và trình chạy code nằm trong khung cô lập: không mạng, không truy cập bộ nhớ hay API key, không popup/form, không tự điều hướng ra ngoài (app gốc chặn thêm ở tầng native).
+- Khi cuộc trò chuyện có dữ liệu riêng (workspace, file đính kèm, tài liệu dự án), mọi công cụ gửi dữ liệu ra ngoài (đọc web, tìm kiếm, MCP) đều **hỏi bạn trước** và hiện đúng nội dung sẽ gửi. Tạo tác vụ theo lịch luôn hỏi.
+- Ghi/sửa file trong workspace luôn hỏi, trừ khi bạn bật tự ghi cho workspace đó.
+
+**Quyền trên máy**
+- Cầu nối native chỉ nhận lệnh từ trang chính của app, không từ iframe hay trang khác.
+- Workspace: chỉ đọc/ghi trong thư mục bạn đã chọn. Chặn `..`, symlink trỏ ra ngoài và file quá lớn.
+- Máy chủ MCP chạy lệnh cục bộ (stdio): **mỗi lệnh phải được bạn duyệt** trên máy tính. Đổi lệnh, tham số hoặc biến môi trường thì phải duyệt lại.
+- App Windows chỉ xin micro (đọc chính tả) và thông báo. Camera, vị trí, USB… đều bị từ chối. Không cho nhúng webview. Bản cài bật Electron Fuses: tắt `ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS`, `--inspect`; kiểm tra toàn vẹn `app.asar`; mã hoá cookie. Các biến môi trường dùng cho kiểm thử bị bỏ qua ở bản cài.
+- Liên kết `fptchat-app://ask?q=…` chỉ điền sẵn câu hỏi, **không bao giờ tự gửi**.
+
+**Truy cập từ xa**
+- Ghép đôi bằng mã QR dùng một lần, hết hạn sau 10 phút. Mỗi thiết bị mới phải được bạn bấm **Cho phép** trên máy tính.
+- Mỗi thiết bị có token riêng (máy tính chỉ lưu hash), thu hồi được từng cái. Sai mã 10 lần thì địa chỉ đó bị khoá 15 phút. Từ chối mọi request do trang web khác gửi tới (chống CSRF/DNS rebinding).
+- API key và token MCP không bao giờ gửi sang điện thoại; máy tính tự gắn vào khi chuyển tiếp request. Điện thoại không chạy được máy chủ MCP chưa được duyệt trên máy tính.
+- Kết nối trong LAN là HTTP **không mã hoá**: chỉ bật trên Wi‑Fi tin cậy. Ra ngoài thì dùng Tailscale hoặc VPN (có mã hoá).
+
+**Giới hạn còn lại (cần biết)**
+- Ai đang dùng máy của bạn khi app đã mở khoá thì xem được mọi thứ. Hãy khoá máy tính/điện thoại khi rời đi.
+- Nội dung gửi tới API (FPT AI) và các máy chủ MCP bạn bật thì phụ thuộc chính sách của bên đó.
+- Bản web (PWA) chạy trong trình duyệt: tiện ích mở rộng độc hại của trình duyệt có thể đọc trang. Dữ liệu nhạy cảm nên dùng app gốc.
+- Bản cài Windows/iOS chưa ký số thương mại (SmartScreen/Apple sẽ cảnh báo). Chỉ tải từ GitHub Actions của repo này.
 
 ## Kiểm thử
 ```bash
 npm install && npx playwright install chromium
 npm test        # 24 kiểm thử end-to-end với API giả lập
+npm run test:security   # 10 kịch bản tấn công (XSS, rò rỉ qua ảnh, artifact, prompt injection, mã hoá…)
 
 # App Windows (Electron) với API giả lập; trên Linux không có màn hình thì thêm xvfb-run -a
 (cd desktop && npm install) && npm run test:desktop

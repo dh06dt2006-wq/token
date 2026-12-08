@@ -2,6 +2,11 @@
 <html lang="vi">
 <head>
   <meta charset="utf-8" />
+  <!-- Security policy: only this app's own scripts run (no inline, no eval), pictures only from the app
+       or inline data (a remote <img> could leak data in its URL), no plugins/forms/<base>. Network:
+       https APIs on the web version; the Windows shell narrows it to the app itself with a header. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'self' data: blob: https: http://localhost:* http://127.0.0.1:*; worker-src 'self' blob:; frame-src 'self'; child-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; manifest-src 'self'" />
+  <meta name="referrer" content="no-referrer" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
   <title>FPT Chat</title>
   <meta name="theme-color" content="#F5F4EE" media="(prefers-color-scheme: light)" />

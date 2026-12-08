@@ -189,7 +189,7 @@ export function fillAssistant(node, msg, streaming) {
       `<details class="step ${s.status}"><summary>${ICON.tool}<span>${escapeHtml(s.label)}${s.status === "running" ? "…" : ""}</span><code>${escapeHtml(shortArgs(s.args))}</code></summary>${s.result ? `<pre>${escapeHtml(s.result)}</pre>` : ""}</details>`).join("") + `</div>`;
   }
   html += renderMarkdown(answer);
-  if (msg.images?.length) html += `<div class="gen-imgs">${msg.images.map((u) => `<a href="${escapeHtml(u)}" target="_blank"><img src="${escapeHtml(u)}" alt="Ảnh được tạo"></a>`).join("")}</div>`;
+  if (msg.images?.length) html += `<div class="gen-imgs">${msg.images.map((u) => (/^data:image\//.test(u) ? `<a href="${escapeHtml(u)}" target="_blank"><img src="${escapeHtml(u)}" alt="Ảnh được tạo"></a>` : `<a class="ext-img" href="${escapeHtml(u)}" target="_blank" rel="noopener noreferrer">🖼 Mở ảnh được tạo</a>`)).join("")}</div>`;
   if (msg.outFiles?.length) html += `<div class="out-files">${msg.outFiles.map((f, i) => `<a class="out-file" href="${escapeHtml(f.dataUrl)}" download="${escapeHtml(f.name)}" data-i="${i}">${ICON.file}<span><b>${escapeHtml(f.name)}</b><small>${fmtNum(Math.ceil(f.size / 1024))} KB${f.savedTo ? " · đã lưu vào " + escapeHtml(f.savedTo) : ""}</small></span>${ICON.arrowDown}</a>`).join("")}</div>`;
   if (msg.sources?.length) html += `<div class="sources"><b>Nguồn</b>${msg.sources.map((s) => `<a href="${escapeHtml(s.url)}" target="_blank" rel="noopener"><span>${s.n}</span>${escapeHtml(s.title || s.url)}</a>`).join("")}</div>`;
   if (msg.error) html += `<div class="err">${escapeHtml(msg.error)}</div>`;

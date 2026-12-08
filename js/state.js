@@ -1,6 +1,7 @@
 // App settings (small, kept in localStorage; the API key lives in the Keychain on iOS/macOS)
 // and shared runtime state.
 import { NATIVE, native } from "./native.js";
+import { vaultOn, unlocked, saveSecrets, loadSecretsFromVault } from "./features/vault.js";
 
 export const DEFAULT_BASE = "https://token-api.fpt.ai/v1";
 const KEY = "fptchat.settings";
@@ -44,13 +45,21 @@ export function saveSettings() {
     delete copy.apiKey;
     delete copy.tavilyKey;
     native("syncConfig", { baseUrl: settings.baseUrl, lockOn: settings.lockOn, haptics: settings.haptics }).catch(() => {});
+  } else if (vaultOn() && unlocked()) {
+    // Web version with a data password: API keys are stored encrypted, not in plain localStorage.
+    saveSecrets({ apiKey: settings.apiKey, tavilyKey: settings.tavilyKey });
+    delete copy.apiKey;
+    delete copy.tavilyKey;
   }
   localStorage.setItem(KEY, JSON.stringify(copy));
 }
 
 /** In the native app, load secrets from the Keychain (migrating any old localStorage copy). */
 export async function loadSecrets() {
-  if (!NATIVE) return;
+  if (!NATIVE) {
+    if (vaultOn() && unlocked()) Object.assign(settings, Object.fromEntries(Object.entries(await loadSecretsFromVault()).filter(([, v]) => v)));
+    return;
+  }
   for (const name of ["apiKey", "tavilyKey"]) {
     const v = await native("getSecret", { name }).catch(() => null);
     if (v) settings[name] = v;

@@ -8,7 +8,7 @@ const root = join(desktop, "..");
 const out = join(desktop, "web");
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out);
-for (const item of ["index.html", "style.css", "app.js", "manifest.webmanifest", "js", "vendor", "icons"]) {
+for (const item of ["index.html", "artifact.html", "sandbox.html", "style.css", "app.js", "manifest.webmanifest", "js", "vendor", "icons"]) {
   cpSync(join(root, item), join(out, item), { recursive: true });
 }
 console.log("Copied web app to", out);

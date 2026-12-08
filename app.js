@@ -14,6 +14,7 @@ import { initSkills } from "./js/features/skills.js";
 import { initRemote } from "./js/features/remote.js";
 import { REMOTE, remoteInfo } from "./js/remote-env.js";
 import { renderAttachments } from "./js/features/files.js";
+import { startIdleLock } from "./js/features/vault.js";
 
 function setGreeting() {
   const h = new Date().getHours();
@@ -37,6 +38,7 @@ async function boot() {
   }
   if (REMOTE && !settings.model && remoteInfo.model) settings.model = remoteInfo.model;
   await loadSecrets();
+  startIdleLock();
   setGreeting();
   updateModelLabels();
   initSidebar();

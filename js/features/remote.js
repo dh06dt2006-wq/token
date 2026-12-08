@@ -93,12 +93,16 @@ async function qrSvg(text) {
   return qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true });
 }
 
+const fmtAgo = (t) => (t ? new Date(t).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" }) : "—");
+
 /** Settings → Truy cập từ xa (Windows app). */
 export function openRemoteHost() {
   const box = el("div", { class: "stack remote-host" });
-  const render = async () => {
-    const s = await native("remoteStatus");
+  let timer;
+  const render = async (fresh = false) => {
+    const s = await native("remoteStatus", { fresh });
     box.innerHTML = "";
+    clearTimeout(timer);
     const port = el("input", { class: "field", type: "number", min: 1024, max: 65535, value: s.port || s.savedPort || 8765, style: "width:7em" });
     box.append(el("p", { class: "muted small", text: "Cho điện thoại (hoặc máy khác) trong cùng mạng Wi-Fi dùng FPT Chat của máy này: chung lịch sử, dự án, tác vụ, workspace (đọc/ghi file trên máy này), máy chủ MCP và API key — key không rời khỏi máy tính." }));
     if (!s.running) {
@@ -108,24 +112,35 @@ export function openRemoteHost() {
           catch (e) { toast(e.message, 5000); }
         } })));
     } else {
-      box.append(el("p", { text: `✅ Đang bật trên cổng ${s.port} · ${s.clients} thiết bị đang kết nối` }));
+      const mins = Math.max(1, Math.round((s.pairExpires - Date.now()) / 60000));
+      box.append(el("p", { text: `✅ Đang bật trên cổng ${s.port} · ${s.clients} kết nối` }));
       if (!s.urls.length) box.append(el("p", { class: "err", text: "Máy chưa kết nối mạng LAN/Wi-Fi nào." }));
       for (const u of s.urls) {
         const qr = el("div", { class: "qr", html: await qrSvg(u.url) });
         box.append(el("div", { class: "card stack" },
-          el("b", { text: "Quét bằng camera điện thoại" + (s.urls.length > 1 ? ` (${u.name})` : "") }), qr,
-          el("code", { class: "small", text: u.url.replace(/t=.*/, "t=…") }),
-          el("button", { class: "btn ghost", type: "button", text: "Sao chép đường dẫn", onclick: () => native("copy", { text: u.url }).then(() => toast("Đã sao chép")) })));
+          el("b", { text: "Thêm thiết bị: quét bằng camera điện thoại" + (s.urls.length > 1 ? ` (${u.name})` : "") }), qr,
+          el("small", { class: "muted", text: `Mã dùng một lần, hết hạn sau ${mins} phút. Máy tính sẽ hỏi bạn cho phép trước khi thiết bị vào được.` }),
+          el("code", { class: "small", text: u.url.replace(/p=.*/, "p=…") })));
+      }
+      box.append(el("button", { class: "btn ghost", type: "button", text: "Tạo mã QR mới", onclick: () => render(true) }));
+      box.append(el("h3", { text: "Thiết bị đã cho phép" }));
+      if (!s.devices.length) box.append(el("p", { class: "muted small", text: "Chưa có thiết bị nào." }));
+      for (const d of s.devices) {
+        box.append(el("div", { class: "row card" },
+          el("div", { class: "grow stack" }, el("b", { text: d.name }), el("small", { class: "muted", text: `${d.ip || ""} · thêm ${fmtAgo(d.created)} · dùng gần nhất ${fmtAgo(d.lastSeen)}` })),
+          el("button", { class: "btn danger", type: "button", text: "Thu hồi", onclick: async () => { await native("remoteRevoke", { id: d.id }); toast("Đã thu hồi " + d.name); render(); } })));
       }
       box.append(
-        el("p", { class: "muted small", text: "Điện thoại phải dùng cùng Wi-Fi. Đi ra ngoài: cài Tailscale (miễn phí) trên cả hai máy rồi dùng địa chỉ 100.x.x.x của máy tính thay cho IP Wi-Fi. Kết nối trong mạng nội bộ không mã hoá: chỉ bật trên mạng tin cậy. Ai có đường dẫn (kèm mã) đều dùng được — đổi mã để thu hồi." }),
+        el("p", { class: "muted small", text: "⚠️ Kết nối trong mạng nội bộ là HTTP không mã hoá: chỉ bật trên Wi-Fi tin cậy (nhà, văn phòng), không bật ở quán cà phê/sân bay. Đi ra ngoài: cài Tailscale (miễn phí, có mã hoá) trên cả hai máy rồi dùng địa chỉ 100.x.x.x của máy tính. Sai mã 10 lần, địa chỉ đó bị khoá 15 phút." }),
         el("div", { class: "row wrap" },
-          el("button", { class: "btn ghost", type: "button", text: "Đổi mã kết nối", onclick: async () => { await native("remoteNewToken"); toast("Đã đổi mã — các thiết bị cũ cần quét lại"); render(); } }),
+          s.devices.length ? el("button", { class: "btn ghost", type: "button", text: "Thu hồi tất cả", onclick: async () => { if (!confirm("Thu hồi mọi thiết bị? Chúng phải quét mã và được cho phép lại.")) return; await native("remoteRevoke", {}); render(); } }) : null,
           el("button", { class: "btn danger", type: "button", text: "Tắt", onclick: async () => { await native("remoteEnable", { on: false }); stopMirroring(); render(); } })));
+      timer = setTimeout(() => box.isConnected && render(), Math.max(10_000, s.pairExpires - Date.now() + 1000));
     }
   };
+  onNative("remoteDevices", () => box.isConnected && render());
   render();
-  openSheet("Truy cập từ xa", box, { wide: true });
+  openSheet("Truy cập từ xa", box, { wide: true, onClose: () => clearTimeout(timer) });
 }
 
 /** How to use the computer's folders/app from this device. */

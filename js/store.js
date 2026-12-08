@@ -2,6 +2,10 @@
 // Everything is loaded into memory at start-up; writes go straight through.
 import { fromLinear } from "./tree.js";
 import { REMOTE, rjson, remoteInfo } from "./remote-env.js";
+import { vaultOn, unlockScreen, seal, unseal } from "./features/vault.js";
+
+/** kv entries kept unencrypted: folder handles can't be serialized (they hold no file contents). */
+const PLAIN_KV = new Set(["workspaces"]);
 
 const DB_NAME = "fptchat";
 const STORES = ["convs", "projects", "tasks"];
@@ -47,11 +51,14 @@ export async function initStore() {
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
   });
+  if (vaultOn()) await unlockScreen(); // nothing is read before the password is right
   const tx = db.transaction([...STORES, "kv"]);
-  for (const s of STORES) data[s] = await req(tx.objectStore(s).getAll());
+  const raw = {};
+  for (const s of STORES) raw[s] = await req(tx.objectStore(s).getAll());
   const keys = await req(tx.objectStore("kv").getAllKeys());
   const vals = await req(tx.objectStore("kv").getAll());
-  keys.forEach((k, i) => (data.kv[k] = vals[i]));
+  for (const s of STORES) data[s] = await Promise.all(raw[s].map(unseal));
+  for (const [i, k] of keys.entries()) data.kv[k] = await unseal(vals[i]);
   await migrateLegacy();
 }
 
@@ -72,11 +79,31 @@ async function migrateLegacy() {
   }
 }
 
+/** Re-save everything (after encryption was switched on or off). */
+export async function rewriteAll() {
+  for (const st of STORES) for (const o of data[st]) await write(st, async (s) => s.put(await seal(structuredClone(o), o.id)));
+  for (const [k, v] of Object.entries(data.kv)) await write("kv", async (s) => s.put(PLAIN_KV.has(k) ? v : await seal(v), k));
+}
+
+/**
+ * fn(store) may be async (encryption): it runs before the transaction opens, then its puts/deletes
+ * are applied. Writes are queued so they land in the order they were made.
+ */
+let queue = Promise.resolve();
 function write(store, fn) {
-  if (REMOTE) return Promise.resolve();
+  const p = queue.then(() => doWrite(store, fn));
+  queue = p.catch(() => {});
+  return p;
+}
+
+async function doWrite(store, fn) {
+  if (REMOTE) return;
+  const ops = [];
+  await fn({ put: (...a) => ops.push(["put", a]), delete: (...a) => ops.push(["delete", a]), clear: () => ops.push(["clear", []]) });
   return new Promise((res, rej) => {
     const tx = db.transaction(store, "readwrite");
-    fn(tx.objectStore(store));
+    const os = tx.objectStore(store);
+    for (const [op, a] of ops) os[op](...a);
     tx.oncomplete = res;
     tx.onerror = () => rej(tx.error);
     tx.onabort = () => rej(tx.error);
@@ -94,7 +121,7 @@ export function put(store, obj) {
   if (REMOTE && !applying) return rjson("/__remote__/db", { op: "put", store, obj }).catch(saveFailed);
   changed({ op: "put", store, obj });
   // structuredClone drops anything non-cloneable (e.g. DOM refs) before it reaches IDB
-  return write(store, (s) => s.put(structuredClone(obj))).catch((e) => {
+  return write(store, async (s) => s.put(await seal(structuredClone(obj), obj.id))).catch((e) => {
     console.error(e);
     import("./ui.js").then(({ toast }) => toast("Không lưu được dữ liệu: " + e.message));
   });
@@ -124,7 +151,7 @@ export function setKV(key, val) {
   data.kv[key] = val;
   if (REMOTE && !applying) return rjson("/__remote__/db", { op: "kv", key, val }).catch(saveFailed);
   changed({ op: "kv", key, val });
-  return write("kv", (s) => s.put(val, key));
+  return write("kv", async (s) => s.put(PLAIN_KV.has(key) ? val : await seal(val), key));
 }
 
 export async function clearAll() {

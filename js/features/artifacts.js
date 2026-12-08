@@ -21,16 +21,19 @@ function collect() {
   return out.map((b) => ({ ...b, label: `${kind(b).toUpperCase()} v${(count[kind(b)] = (count[kind(b)] || 0) + 1)}` }));
 }
 
-function srcdoc(b) {
+async function srcdoc(b) {
   const dark = matchMedia("(prefers-color-scheme: dark)").matches;
   const k = kind(b);
   if (k === "html") return /<html[\s>]/i.test(b.code) ? b.code : `<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${b.code}`;
   if (k === "svg") return `<!DOCTYPE html><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;height:100%;display:grid;place-items:center;background:${dark ? "#1e1e1e" : "#fff"}}svg{max-width:100%;max-height:100vh}</style>${b.code}`;
-  const mermaidSrc = new URL("vendor/mermaid/mermaid.min.js", location.href).href;
+  // The preview frame has no access to the app's origin, so Mermaid goes in inline.
   return `<!DOCTYPE html><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;padding:16px;font-family:sans-serif;background:${dark ? "#1e1e1e" : "#fff"}}</style>
-<pre class="mermaid">${escapeHtml(b.code)}</pre><script src="${mermaidSrc}"></script>
+<pre class="mermaid">${escapeHtml(b.code)}</pre><script>${(await mermaidJs()).replace(/<\/script/gi, "<\\/script")}</script>
 <script>mermaid.initialize({startOnLoad:true,theme:${JSON.stringify(dark ? "dark" : "default")},securityLevel:"strict"})</script>`;
 }
+
+let mermaidText;
+const mermaidJs = async () => (mermaidText ??= await (await fetch(new URL("../../vendor/mermaid/mermaid.min.js", import.meta.url))).text());
 
 function paint() {
   const panel = $("#artifactPanel");
@@ -44,8 +47,16 @@ function paint() {
   const body = $("#artBody");
   body.innerHTML = "";
   if (mode === "preview") {
-    const f = el("iframe", { sandbox: "allow-scripts allow-popups allow-forms allow-modals", title: "Xem trước" });
-    f.srcdoc = srcdoc(b);
+    // artifact.html carries its own CSP (no network, no remote images); the sandbox gives it an
+    // opaque origin and no popups, forms or top-level navigation. See artifact.html.
+    const f = el("iframe", { sandbox: "allow-scripts allow-modals", title: "Xem trước", src: new URL("../../artifact.html", import.meta.url).href });
+    const html = srcdoc(b);
+    const onMsg = async (e) => {
+      if (e.source !== f.contentWindow || !e.data?.artifactReady) return;
+      removeEventListener("message", onMsg);
+      f.contentWindow.postMessage({ html: await html }, "*");
+    };
+    addEventListener("message", onMsg);
     body.append(f);
   } else {
     body.append(el("pre", { class: "art-code" }, el("code", { text: b.code })));

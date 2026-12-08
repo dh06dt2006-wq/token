@@ -79,19 +79,29 @@ export function openSettings() {
   };
   const importInput = el("input", { type: "file", accept: "application/json,.json", hidden: true, onchange: (e) => importData(e.target.files[0]) });
 
+  const vaultBtn = !REMOTE && el("button", { class: "btn ghost", type: "button", text: "🔒 Mật khẩu bảo vệ dữ liệu (mã hoá trên máy)…", onclick: async () => (await import("./features/vault.js")).openVaultSettings() });
+  const webSec = !NATIVE && !REMOTE && el("section", {}, el("h3", { text: "Bảo mật" }), vaultBtn,
+    el("small", { class: "muted", text: "Không bật: lịch sử và API key nằm không mã hoá trong bộ nhớ của trình duyệt này." }));
   const nativeSec = NATIVE && el("section", {},
     el("h3", { text: "Bảo mật & thiết bị" }),
     PLATFORM !== "windows" && check(PLATFORM === "ios" ? "Khoá app bằng Face ID / Touch ID / mật mã" : "Khoá app bằng Touch ID / mật khẩu", "lockOn"),
     PLATFORM === "ios" && check("Rung phản hồi", "haptics"),
+    vaultBtn,
     PLATFORM === "windows" && el("button", { class: "btn ghost", type: "button", text: "📡 Truy cập từ xa (điện thoại, máy khác)…", onclick: async () => (await import("./features/remote.js")).openRemoteHost() }),
     (PLATFORM === "macos" || PLATFORM === "windows") && el("button", { class: "btn ghost", type: "button", text: "Mở cùng máy (khởi động cùng hệ điều hành)…", onclick: async () => toast((await native("toggleLoginItem")) ? "Đã bật mở cùng máy" : "Đã tắt mở cùng máy") }),
     el("small", { class: "muted", text: PLATFORM === "windows" ? "API key được mã hoá bằng Windows DPAPI, không nằm trong bộ nhớ web." : "API key được lưu trong Keychain của Apple, không nằm trong bộ nhớ web." }));
   const remoteSec = REMOTE && el("section", {},
     el("h3", { text: "Truy cập từ xa" }),
-    el("p", { class: "muted small", text: `Đang dùng FPT Chat của máy tính ${state.remoteHost || ""}: lịch sử, workspace, MCP và API key nằm trên máy tính. Để trống API key ở đây là được.` }));
+    el("p", { class: "muted small", text: `Đang dùng FPT Chat của máy tính ${state.remoteHost || ""}: lịch sử, workspace, MCP và API key nằm trên máy tính. Để trống API key ở đây là được.` }),
+    el("button", { class: "btn ghost", type: "button", text: "Ngắt ghép đôi thiết bị này", onclick: async () => {
+      if (!confirm("Xoá mã truy cập trên thiết bị này? Muốn dùng lại phải quét mã QR và được máy tính cho phép.")) return;
+      (await import("./remote-env.js")).forgetRemoteToken();
+      location.reload();
+    } }));
 
   const form = el("form", { class: "stack settings", method: "dialog" },
     remoteSec,
+    webSec,
     el("section", {},
       el("h3", { text: "Kết nối" }),
       field("API Key", el("div", { class: "row" }, key, settings.apiKey && el("button", { type: "button", class: "btn ghost", text: "Đổi", onclick: () => { key.value = ""; key.focus(); } })),
@@ -149,8 +159,12 @@ export function openSettings() {
 }
 
 function exportData() {
+  // A backup file gets copied around: no secrets (MCP tokens) and no folder access in it.
+  const kv = { ...data.kv };
+  if (Array.isArray(kv.mcpServers)) kv.mcpServers = kv.mcpServers.map(({ token, ...s }) => s);
+  delete kv.workspaces;
   download(`fpt-chat-${new Date().toISOString().slice(0, 10)}.json`,
-    JSON.stringify({ version: 2, convs: data.convs, projects: data.projects, tasks: data.tasks, kv: data.kv }, null, 1), "application/json");
+    JSON.stringify({ version: 2, convs: data.convs, projects: data.projects, tasks: data.tasks, kv }, null, 1), "application/json");
 }
 
 async function importData(file) {
@@ -166,7 +180,11 @@ async function importData(file) {
     for (const p of j.projects || []) if (!data.projects.some((x) => x.id === p.id)) await put("projects", p);
     for (const t of j.tasks || []) if (!data.tasks.some((x) => x.id === t.id)) await put("tasks", { ...t, enabled: false });
     const { setKV, getKV } = await import("./store.js");
-    for (const [k, v] of Object.entries(j.kv || {})) if (getKV(k) == null) await setKV(k, v);
+    for (const [k, v] of Object.entries(j.kv || {})) {
+      if (getKV(k) != null || k === "workspaces") continue;
+      // MCP servers from a file start switched off: the user turns on the ones they trust.
+      await setKV(k, k === "mcpServers" && Array.isArray(v) ? v.map((x) => ({ ...x, enabled: false })) : v);
+    }
     renderSidebar();
     toast(`Đã nhập ${n} cuộc trò chuyện` + ((j.tasks || []).length ? " (tác vụ nhập vào ở trạng thái tạm dừng)" : ""));
   } catch (e) {

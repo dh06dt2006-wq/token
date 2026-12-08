@@ -7,6 +7,7 @@ import { addMemory } from "./features/memory.js";
 import { WORKSPACE_TOOLS } from "./features/workspace.js";
 import { SKILL_TOOLS, skillToolEnabled } from "./features/skills.js";
 import { mcpTools } from "./features/mcp.js";
+import { approveTool } from "./features/guard.js";
 
 const MATH = {
   sqrt: Math.sqrt, cbrt: Math.cbrt, abs: Math.abs, round: Math.round, floor: Math.floor, ceil: Math.ceil,
@@ -15,14 +16,45 @@ const MATH = {
   pi: Math.PI, e: Math.E,
 };
 
+/** Arithmetic with the MATH functions, parsed here (no eval, so the app's CSP can forbid it). */
 export function calculate(expression) {
-  const expr = String(expression).replace(/\^/g, "**").replace(/×/g, "*").replace(/÷/g, "/").replace(/,(?=\d{3}\b)/g, "");
+  const expr = String(expression).replace(/\^/g, "**").replace(/×/g, "*").replace(/÷/g, "/").replace(/,(?=\d{3}\b)/g, "").toLowerCase();
   if (!/^[\d\s+\-*/%().,a-z_]*$/i.test(expr)) throw new Error("Biểu thức chứa ký tự không hợp lệ");
-  for (const id of expr.match(/[a-z_]+/gi) || []) if (!(id.toLowerCase() in MATH)) throw new Error("Hàm không hỗ trợ: " + id);
-  const names = Object.keys(MATH);
-  // Only whitelisted identifiers, digits and operators can reach here.
-  const v = Function(...names, `"use strict"; return (${expr.toLowerCase()});`)(...names.map((n) => MATH[n]));
-  if (typeof v !== "number" || Number.isNaN(v)) throw new Error("Không tính được");
+  const toks = expr.match(/\d*\.?\d+(?:e[+-]?\d+)?|\*\*|[a-z_]+|[-+*/%(),]/g) || [];
+  let i = 0;
+  const peek = () => toks[i];
+  const eat = (t) => { if (toks[i] !== t) throw new Error("Không tính được"); i++; };
+  const primary = () => {
+    const t = toks[i++];
+    if (t === undefined) throw new Error("Không tính được");
+    if (/^[\d.]/.test(t)) return Number(t);
+    if (t === "(") { const v = sum(); eat(")"); return v; }
+    if (/^[a-z_]+$/.test(t)) {
+      if (!Object.hasOwn(MATH, t)) throw new Error("Hàm không hỗ trợ: " + t);
+      const f = MATH[t];
+      if (typeof f !== "function") return f;
+      eat("(");
+      const args = [];
+      if (peek() !== ")") { args.push(sum()); while (peek() === ",") { i++; args.push(sum()); } }
+      eat(")");
+      return f(...args);
+    }
+    throw new Error("Không tính được");
+  };
+  const unary = () => (peek() === "-" ? (i++, -unary()) : peek() === "+" ? (i++, unary()) : power());
+  const power = () => { const b = primary(); return peek() === "**" ? (i++, b ** unary()) : b; };
+  const product = () => {
+    let v = unary();
+    while (["*", "/", "%"].includes(peek())) { const op = toks[i++]; const r = unary(); v = op === "*" ? v * r : op === "/" ? v / r : v % r; }
+    return v;
+  };
+  const sum = () => {
+    let v = product();
+    while (peek() === "+" || peek() === "-") { const op = toks[i++]; const r = product(); v = op === "+" ? v + r : v - r; }
+    return v;
+  };
+  const v = sum();
+  if (i !== toks.length || typeof v !== "number" || Number.isNaN(v)) throw new Error("Không tính được");
   return v;
 }
 
@@ -178,6 +210,7 @@ export async function runTool(name, argsJson, ctx) {
   } catch {
     return { error: "Tham số không phải JSON hợp lệ" };
   }
+  if (!(await approveTool(name, tool, args, ctx?.conv))) return { error: "Người dùng không cho phép dùng công cụ này. Đừng thử lại cách khác để gửi dữ liệu ra ngoài." };
   try {
     return await tool.run(args, ctx);
   } catch (e) {

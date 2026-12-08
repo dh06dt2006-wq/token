@@ -62,14 +62,15 @@ final class Bridge {
         }
     }
 
-    /// fptchat-app://ask?q=…&send=1  ·  fptchat-app://new
+    /// fptchat-app://ask?q=…  ·  fptchat-app://new
     func handle(url: URL) {
         guard url.scheme == "fptchat-app" else { return }
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let q = items.first { $0.name == "q" }?.value ?? ""
-        let send = items.first { $0.name == "send" }?.value == "1"
+        // Any web page can open a fptchat-app:// link, so a link only fills in the box: the user
+        // decides whether to send (send=1 is ignored on purpose). Siri/Shortcuts may still send.
         switch url.host {
-        case "ask": compose(text: q, send: send && !q.isEmpty)
+        case "ask": compose(text: String(q.prefix(20_000)), send: false)
         default: emit("newChat")
         }
     }

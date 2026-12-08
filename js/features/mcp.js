@@ -118,6 +118,7 @@ export async function loadMcpTools() {
         out[name] = {
           label: `${server.name}: ${t.title || t.name}`,
           schema: { description: (t.description || t.name).slice(0, 1000), parameters: t.inputSchema?.type ? t.inputSchema : { type: "object", properties: {} } },
+          external: true, // MCP servers are third parties: see features/guard.js
           run: (args) => callTool(server, t.name, args),
         };
       }

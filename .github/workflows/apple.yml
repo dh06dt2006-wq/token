@@ -29,6 +29,8 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Run end-to-end tests
         run: node --test tests/e2e.test.mjs
+      - name: Run security tests
+        run: node --test tests/security.test.mjs
 
   apple:
     runs-on: macos-15

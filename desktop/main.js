@@ -8,15 +8,18 @@ const fs = require("node:fs");
 const crypto = require("node:crypto");
 const {
   app, BrowserWindow, protocol, net, ipcMain, clipboard, dialog, Notification,
-  Tray, Menu, globalShortcut, shell, nativeImage,
+  Tray, Menu, globalShortcut, shell, nativeImage, session,
 } = require("electron");
 
 const SCHEME = "fptchat";
 const START_URL = "fptchat://app/index.html";
 const DEEP_LINK = "fptchat-app";
 
-// Tests (and portable setups) can keep data elsewhere.
-if (process.env.FPTCHAT_USER_DATA) app.setPath("userData", process.env.FPTCHAT_USER_DATA);
+// Test hooks (other data folder, auto-answered dialogs…) only exist in a development checkout: an
+// installed app ignores these environment variables, so nobody can use them to change its behaviour.
+const DEV = !app.isPackaged;
+const devEnv = (name) => (DEV ? process.env[name] : undefined);
+if (devEnv("FPTCHAT_USER_DATA")) app.setPath("userData", devEnv("FPTCHAT_USER_DATA"));
 
 const store = require("./store");
 const tasks = require("./tasks");
@@ -29,7 +32,7 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 const WEB_ROOT = path.resolve(
-  process.env.FPTCHAT_WEB_ROOT || (app.isPackaged ? path.join(process.resourcesPath, "web") : path.join(__dirname, "..")),
+  devEnv("FPTCHAT_WEB_ROOT") || (app.isPackaged ? path.join(process.resourcesPath, "web") : path.join(__dirname, "..")),
 );
 const ICON = path.join(WEB_ROOT, "icons", "icon-512.png");
 
@@ -41,7 +44,7 @@ const pending = []; // events waiting for the page to boot
 
 // ---------- single instance + deep links (fptchat-app://ask?q=…&send=1, fptchat-app://new) ----------
 
-if (!process.env.FPTCHAT_ALLOW_MULTI && !app.requestSingleInstanceLock()) {
+if (!devEnv("FPTCHAT_ALLOW_MULTI") && !app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", (_e, argv) => {
@@ -54,8 +57,10 @@ if (!process.env.FPTCHAT_ALLOW_MULTI && !app.requestSingleInstanceLock()) {
 function handleDeepLink(raw) {
   let url;
   try { url = new URL(raw); } catch { return; }
-  const q = url.searchParams.get("q") || "";
-  if (url.hostname === "ask") emit("compose", { text: q, images: [], send: url.searchParams.get("send") === "1" && !!q });
+  const q = (url.searchParams.get("q") || "").slice(0, 20000);
+  // Any web page can open a fptchat-app:// link, so it only fills in the box: the user decides
+  // whether to send it (send=1 is ignored on purpose).
+  if (url.hostname === "ask") emit("compose", { text: q, images: [], send: false });
   else emit("newChat");
 }
 
@@ -91,7 +96,11 @@ async function serveFile(url) {
   try {
     const data = await fs.promises.readFile(file);
     const ext = path.extname(file).slice(1).toLowerCase();
-    return new Response(data, { headers: { "Content-Type": MIME[ext] || "application/octet-stream", "Cache-Control": "no-cache" } });
+    const headers = { "Content-Type": MIME[ext] || "application/octet-stream", "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff" };
+    // On top of index.html's own policy: in this shell every request goes through fptchat://app
+    // (the proxy), so the page itself may not contact any other server.
+    if (rel === "/index.html") headers["Content-Security-Policy"] = "connect-src 'self' data: blob:";
+    return new Response(data, { headers });
   } catch {
     return text(404, "Not found");
   }
@@ -143,6 +152,40 @@ function registerProtocol() {
 }
 
 // ---------- bridge: window.webkit.messageHandlers.native.postMessage({action, …}) ----------
+
+/** Only the app's own top-level page may use the bridge (never an artifact preview or other frame). */
+function trustedSender(e) {
+  const f = e.senderFrame;
+  return !!f && !!win && e.sender === win.webContents && f === e.sender.mainFrame && f.url.startsWith(SCHEME + "://app/");
+}
+
+/**
+ * Asks the person at this computer. Used before anything that runs programs or lets another device
+ * in. Returns true only for an explicit "Cho phép".
+ */
+async function ask(title, detail, allowLabel = "Cho phép") {
+  const auto = devEnv("FPTCHAT_AUTO_APPROVE"); // tests: "1" allows, "0" refuses
+  if (auto !== undefined) return auto === "1";
+  if (win) showWindow();
+  const { response } = await dialog.showMessageBox(win || undefined, {
+    type: "warning", title: "FPT Chat", message: title, detail,
+    buttons: ["Từ chối", allowLabel], defaultId: 0, cancelId: 0, noLink: true,
+  });
+  return response === 1;
+}
+
+/** stdio MCP servers run programs, so each exact command line is approved once on this computer. */
+const mcpKey = (s) => crypto.createHash("sha256").update(JSON.stringify([String(s.command), String(s.args || ""), String(s.env || "")])).digest("hex");
+const mcpApproved = (s) => (store.getConfig().mcpApproved || []).includes(mcpKey(s));
+async function approveMcp(s) {
+  if (mcpApproved(s)) return true;
+  const ok = await ask("Cho phép chạy máy chủ MCP trên máy này?",
+    `Máy chủ “${s.name || "MCP"}” sẽ chạy lệnh sau với quyền của bạn:\n\n${s.command} ${s.args || ""}` +
+    (s.env ? `\n\nBiến môi trường: ${s.env}` : "") +
+    "\n\nChỉ cho phép nếu bạn tự thêm máy chủ này và tin tưởng nó. Lệnh thay đổi sẽ phải duyệt lại.");
+  if (ok) store.setConfig({ mcpApproved: [...new Set([...(store.getConfig().mcpApproved || []), mcpKey(s)])] });
+  return ok;
+}
 
 async function handle(msg, sender) {
   const owner = BrowserWindow.fromWebContents(sender) || win;
@@ -198,8 +241,8 @@ async function handle(msg, sender) {
     case "takeResults":
       return tasks.takeResults();
     case "fsPick": {
-      const { canceled, filePaths } = process.env.FPTCHAT_PICK_DIR // tests can't click a native dialog
-        ? { canceled: false, filePaths: [process.env.FPTCHAT_PICK_DIR] }
+      const { canceled, filePaths } = devEnv("FPTCHAT_PICK_DIR") // tests can't click a native dialog
+        ? { canceled: false, filePaths: [devEnv("FPTCHAT_PICK_DIR")] }
         : await dialog.showOpenDialog(owner, { title: "Chọn thư mục làm workspace", properties: ["openDirectory", "createDirectory"] });
       if (canceled || !filePaths[0]) return null;
       const dir = path.resolve(filePaths[0]);
@@ -217,26 +260,27 @@ async function handle(msg, sender) {
       return fsops.run(msg.ref, msg.op, msg);
     case "mcpStdio":
       if (!msg.server || !msg.server.command) throw new Error("Thiếu lệnh chạy máy chủ MCP");
+      if (!(await approveMcp(msg.server))) throw new Error("Bạn chưa cho phép chạy máy chủ MCP này trên máy tính");
       return mcp.send(msg.server, msg.message);
     case "mcpStop":
       mcp.stop(msg.id);
       return true;
     case "remoteStatus":
-      return { ...remote.status(), savedPort: (store.getConfig().remote || {}).port };
+      return { ...remote.status({ fresh: !!msg.fresh }), savedPort: (store.getConfig().remote || {}).port };
     case "remoteEnable": {
-      const cfg = { ...(store.getConfig().remote || {}), enabled: !!msg.on };
-      if (msg.port) cfg.port = Number(msg.port);
-      if (!cfg.token) cfg.token = remote.newToken();
+      const { token, ...cfg } = { ...(store.getConfig().remote || {}), enabled: !!msg.on }; // (old shared token: dropped)
+      if (msg.port) {
+        const port = Number(msg.port);
+        if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error("Cổng phải từ 1024 đến 65535");
+        cfg.port = port;
+      }
+      store.setConfig({ remote: cfg });
       if (msg.on) await startRemote(cfg); else remote.stop();
-      store.setConfig({ remote: cfg });
       return remote.status();
     }
-    case "remoteNewToken": {
-      const cfg = { ...(store.getConfig().remote || {}), token: remote.newToken() };
-      store.setConfig({ remote: cfg });
-      if (remote.status().running) await startRemote(cfg);
+    case "remoteRevoke":
+      remote.revoke(msg.id ? String(msg.id) : null);
       return remote.status();
-    }
     case "remoteSnapshot":
       remote.setSnapshot(msg.data || {});
       return true;
@@ -254,16 +298,21 @@ async function handle(msg, sender) {
 }
 
 function startRemote(cfg) {
+  const remoteCfg = () => store.getConfig().remote || {};
   return remote.start({
     webRoot: WEB_ROOT,
     port: cfg.port || 8765,
-    token: cfg.token,
     getKey: () => store.getSecret("apiKey"),
     getBaseUrl: () => store.getConfig().baseUrl,
     allowedRoots: () => store.getConfig().workspaces || [],
     fsRun: (ref, op, args) => fsops.run(ref, op, args),
     mcpSend: (server, message) => mcp.send(server, message),
+    mcpAllowed: (server) => !!server.command && mcpApproved(server),
     onChange: (c) => emit("remoteDb", c), // the page applies it to its database
+    devices: () => remoteCfg().devices || [],
+    saveDevices: (devices) => { store.setConfig({ remote: { ...remoteCfg(), devices } }); emit("remoteDevices"); },
+    approveDevice: ({ name, ip }) => ask(`Cho phép “${name}” (${ip}) dùng FPT Chat của máy này?`,
+      "Thiết bị đó sẽ xem và sửa được lịch sử trò chuyện, dự án, tác vụ, đọc/ghi file trong các workspace và dùng API key của máy này (key không bị gửi sang thiết bị).\n\nChỉ cho phép nếu đó là thiết bị của bạn và bạn vừa quét mã QR. Có thể thu hồi bất cứ lúc nào trong Cài đặt → Truy cập từ xa."),
   });
 }
 
@@ -294,12 +343,18 @@ function createWindow({ hidden = false } = {}) {
       spellcheck: true,
     },
   });
-  if (!hidden && !process.env.FPTCHAT_HIDDEN) win.once("ready-to-show", () => win.show());
+  if (!hidden && !devEnv("FPTCHAT_HIDDEN")) win.once("ready-to-show", () => win.show());
 
   // Keep the app inside fptchat://; open everything else in the user's browser.
   win.webContents.setWindowOpenHandler(({ url }) => { openExternal(url); return { action: "deny" }; });
   win.webContents.on("will-navigate", (e, url) => {
     if (!url.startsWith(SCHEME + "://")) { e.preventDefault(); openExternal(url); }
+  });
+  // Frames (artifact previews, the code runner) may not send themselves to a web address: that is a
+  // way to leak data in the URL.
+  win.webContents.on("will-frame-navigate", (e) => {
+    if (e.isMainFrame || /^(fptchat|about|data|blob):/i.test(e.url)) return;
+    e.preventDefault();
   });
   // A new document (reload, crash recovery) must announce itself again; hash changes do not count.
   win.webContents.on("did-navigate", () => { pageReady = false; });
@@ -380,21 +435,47 @@ function attachContextMenu(contents) {
   });
 }
 
+// ---------- permissions ----------
+
+/** The page may use the microphone (dictation) and notifications; nothing else (camera, location,
+ *  USB, HID, serial, screen capture…), and nothing at all for frames from anywhere else. */
+function hardenSession() {
+  const ses = session.defaultSession;
+  const ALLOWED = new Set(["media", "notifications", "clipboard-sanitized-write", "fullscreen"]);
+  const fromApp = (u) => String(u || "").startsWith(SCHEME + "://app/");
+  ses.setPermissionRequestHandler((wc, permission, callback, details) => {
+    const ok = ALLOWED.has(permission) && fromApp(details.requestingUrl) && details.isMainFrame !== false
+      && (permission !== "media" || (details.mediaTypes || []).every((t) => t === "audio"));
+    callback(ok);
+  });
+  ses.setPermissionCheckHandler((wc, permission, origin, details) => ALLOWED.has(permission) && fromApp(origin + "/")
+    && (permission !== "media" || details?.mediaType === "audio"));
+  ses.setDevicePermissionHandler(() => false);
+  if (ses.setDisplayMediaRequestHandler) ses.setDisplayMediaRequestHandler((_req, cb) => cb({}));
+  app.on("web-contents-created", (_e, contents) => {
+    contents.on("will-attach-webview", (e) => e.preventDefault());
+  });
+}
+
 // ---------- app lifecycle ----------
 
 app.whenReady().then(() => {
   app.setAppUserModelId("com.local.fptchat"); // needed for Windows notifications
-  if (!process.env.FPTCHAT_TEST) app.setAsDefaultProtocolClient(DEEP_LINK);
+  if (!devEnv("FPTCHAT_TEST")) app.setAsDefaultProtocolClient(DEEP_LINK);
   registerProtocol();
-  ipcMain.handle("native", (e, msg) => handle(msg, e.sender));
+  hardenSession();
+  ipcMain.handle("native", (e, msg) => {
+    if (!trustedSender(e)) throw new Error("not allowed");
+    return handle(msg, e.sender);
+  });
   app.on("web-contents-created", (_e, contents) => attachContextMenu(contents));
   createMenu();
-  if (!process.env.FPTCHAT_TEST) createTray();
+  if (!devEnv("FPTCHAT_TEST")) createTray();
   createWindow({ hidden: process.argv.includes("--hidden") });
-  if (!process.env.FPTCHAT_TEST) globalShortcut.register("Alt+Space", quickAsk);
+  if (!devEnv("FPTCHAT_TEST")) globalShortcut.register("Alt+Space", quickAsk);
 
   const rcfg = store.getConfig().remote;
-  if (rcfg && rcfg.enabled && rcfg.token) startRemote(rcfg).catch((e) => notify("Truy cập từ xa chưa bật được", e.message));
+  if (rcfg && rcfg.enabled) startRemote(rcfg).catch((e) => notify("Truy cập từ xa chưa bật được", e.message));
 
   tasks.start({ notify, onResults: () => emit("taskResults"), getKey: () => store.getSecret("apiKey"), getBaseUrl: () => store.getConfig().baseUrl });
 

@@ -62,7 +62,7 @@ final class AppSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionDataDelega
         var path = url.path
         if path.isEmpty || path == "/" { path = "/index.html" }
         let fileURL = root.appendingPathComponent(String(path.dropFirst())).standardizedFileURL
-        guard fileURL.path.hasPrefix(root.path), let data = try? Data(contentsOf: fileURL) else {
+        guard fileURL.path.hasPrefix(root.path.hasSuffix("/") ? root.path : root.path + "/"), let data = try? Data(contentsOf: fileURL) else {
             respond(task, status: 404, text: "Not found")
             return
         }

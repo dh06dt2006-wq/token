@@ -26,7 +26,7 @@ export async function pdfText(file) {
   const base = new URL("../../vendor/pdfjs/", import.meta.url).href;
   const pdfjs = await import(base + "pdf.min.mjs");
   pdfjs.GlobalWorkerOptions.workerSrc = base + "pdf.worker.min.mjs";
-  const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise;
   const pages = [];
   for (let p = 1; p <= doc.numPages; p++) {
     const tc = await (await doc.getPage(p)).getTextContent();

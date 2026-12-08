@@ -143,7 +143,14 @@ export async function generateImage(prompt, signal) {
   const j = await res.json();
   const d = j.data?.[0] || {};
   if (d.b64_json) return "data:image/png;base64," + d.b64_json;
-  if (d.url) return d.url;
+  // Keep the picture inside the app (the page's CSP blocks remote images), so fetch it now.
+  if (d.url) {
+    try {
+      const r = await proxyFetch(d.url, { signal });
+      if (r.ok) return await blobToDataUrl(await r.blob());
+    } catch {}
+    return d.url;
+  }
   throw new Error("API không trả về ảnh");
 }
 
@@ -165,3 +172,10 @@ export async function refreshModels() {
   }
   return list;
 }
+
+const blobToDataUrl = (blob) => new Promise((resolve, reject) => {
+  const fr = new FileReader();
+  fr.onload = () => resolve(fr.result);
+  fr.onerror = () => reject(fr.error);
+  fr.readAsDataURL(blob);
+});

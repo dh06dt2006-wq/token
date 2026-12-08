@@ -71,7 +71,7 @@ before(async () => {
   app = await _electron.launch({
     executablePath: createRequire(join(DESKTOP, "package.json"))("electron"),
     args: [DESKTOP, "--no-sandbox"],
-    env: { ...process.env, FPTCHAT_USER_DATA: userData, FPTCHAT_TEST: "1", FPTCHAT_ALLOW_MULTI: "1", FPTCHAT_PICK_DIR: wsDir },
+    env: { ...process.env, FPTCHAT_USER_DATA: userData, FPTCHAT_TEST: "1", FPTCHAT_ALLOW_MULTI: "1", FPTCHAT_PICK_DIR: wsDir, FPTCHAT_AUTO_APPROVE: "1" },
   });
   // The first load may already have saved default settings, so merge instead of "set if missing".
   await app.context().addInitScript((base) => {
@@ -209,7 +209,8 @@ test("remote access: a phone browser uses the computer's data, API key and works
   await page.fill(".remote-host input[type=number]", "18765");
   await page.click("button:has-text('Bật truy cập từ xa')");
   await page.waitForSelector(".remote-host .qr svg");
-  const { token } = await page.evaluate(async () => (await import("/js/native.js")).native("remoteStatus"));
+  const { pairPath } = await page.evaluate(async () => (await import("/js/native.js")).native("remoteStatus"));
+  const pairUrl = "http://127.0.0.1:18765" + pairPath;
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
 
@@ -220,9 +221,9 @@ test("remote access: a phone browser uses the computer's data, API key and works
     phone.on("pageerror", (e) => phoneErrors.push(e.message));
     // Wrong token: refused.
     assert.equal((await phone.request.get("http://127.0.0.1:18765/__remote__/db?t=nope")).status(), 401);
-    await phone.goto(`http://127.0.0.1:18765/?t=${token}`);
+    await phone.goto(pairUrl);
     await phone.waitForSelector("#sbBody");
-    assert.doesNotMatch(phone.url(), /t=/, "token removed from the address bar");
+    assert.doesNotMatch(phone.url(), /[?&][pt]=/, "code removed from the address bar");
     // The computer's conversations are there.
     const hostTitles = await page.evaluate(async () => (await import("/js/store.js")).data.convs.map((c) => c.title));
     const phoneTitles = await phone.evaluate(async () => (await import("/js/store.js")).data.convs.map((c) => c.title));
@@ -255,6 +256,110 @@ test("remote access: a phone browser uses the computer's data, API key and works
   } finally {
     await browser.close();
   }
+});
+
+test("security: remote access pairing, tokens, lockout, MCP and file limits", async () => {
+  const base = "http://127.0.0.1:18765";
+  const status = (fresh) => page.evaluate(async (f) => (await import("/js/native.js")).native("remoteStatus", { fresh: f }), fresh);
+  const req = (path, { method = "GET", token, body, headers = {} } = {}) => fetch(base + path, {
+    method, headers: { ...(token ? { "X-Remote-Token": token } : {}), ...(body ? { "Content-Type": "application/json" } : {}), ...headers },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const pair = async (code) => req("/__remote__/pair", { method: "POST", body: { code, name: "Test phone" } });
+
+  // Security headers on the app itself.
+  const index = await req("/");
+  assert.equal(index.headers.get("x-frame-options"), "DENY");
+  assert.equal(index.headers.get("x-content-type-options"), "nosniff");
+  assert.match(index.headers.get("content-security-policy") || "", /connect-src 'self'/);
+
+  // A pairing code works once.
+  const code = new URL(base + (await status(true)).pairPath).searchParams.get("p");
+  const first = await pair(code);
+  assert.equal(first.status, 200);
+  const { token } = await first.json();
+  assert.equal((await pair(code)).status, 401, "code already used");
+  assert.equal((await req("/__remote__/info", { token })).status, 200);
+
+  // The computer's user can refuse a device.
+  await app.evaluate(() => { process.env.FPTCHAT_AUTO_APPROVE = "0"; });
+  const refused = await pair(new URL(base + (await status(true)).pairPath).searchParams.get("p"));
+  assert.equal(refused.status, 403);
+
+  // Other web sites cannot call the API even with a token (CSRF / DNS rebinding).
+  assert.equal((await req("/__remote__/db", { token, headers: { Origin: "http://evil.example" } })).status, 403);
+
+  // Secrets never reach the phone: MCP tokens are replaced.
+  await page.evaluate(async () => {
+    const { setKV, getKV } = await import("/js/store.js");
+    await setKV("mcpServers", [...getKV("mcpServers", []), { id: "gh", name: "GitHub", transport: "http", url: "https://api.githubcopilot.com/mcp/", token: "ghp_TOP_SECRET", enabled: false }]);
+  });
+  await new Promise((r) => setTimeout(r, 300));
+  const db = await (await req("/__remote__/db", { token })).text();
+  assert.doesNotMatch(db, /ghp_TOP_SECRET|sk-win/);
+  // …and saving the list from the phone keeps the real token on the computer.
+  const servers = JSON.parse(db).kv.mcpServers;
+  assert.equal((await req("/__remote__/db", { method: "POST", token, body: { op: "kv", key: "mcpServers", val: servers.map((x) => ({ ...x, name: x.name + " " })) } })).status, 200);
+  await page.waitForFunction(async () => (await import("/js/store.js")).getKV("mcpServers").find((x) => x.id === "gh")?.token === "ghp_TOP_SECRET");
+
+  // A phone cannot make the computer run a program it has not approved.
+  const rce = await req("/__remote__/mcp", { method: "POST", token, body: { server: { id: "x", command: process.execPath, args: "-e \"require('fs').writeFileSync('pwned','1')\"" }, message: { jsonrpc: "2.0", id: 1, method: "initialize" } } });
+  assert.equal(rce.status, 403);
+  // Nor from the computer's own page, without the user's OK (the bridge asks first).
+  const local = await page.evaluate(async (node) => (await import("/js/native.js")).native("mcpStdio", { server: { id: "y", command: node, args: "-v" }, message: { jsonrpc: "2.0", id: 1, method: "ping" } }).then(() => "ran", (e) => e.message), process.execPath);
+  assert.match(local, /chưa cho phép/);
+  await app.evaluate(() => { process.env.FPTCHAT_AUTO_APPROVE = "1"; });
+
+  // Files: only inside an allowed workspace.
+  const ws = await page.evaluate(async () => (await import("/js/features/workspace.js")).allWorkspaces()[0].ref);
+  const trav = await req("/__remote__/fs", { method: "POST", token, body: { ref: ws, op: "readBytes", path: "../secrets.json" } });
+  assert.notEqual(trav.status, 200);
+  const other = await req("/__remote__/fs", { method: "POST", token, body: { ref: "/", op: "list", path: "." } });
+  assert.equal(other.status, 403);
+
+  // Revoking a device cuts it off.
+  const dev = (await status()).devices.find((d) => d.name === "Test phone");
+  await page.evaluate(async (id) => (await import("/js/native.js")).native("remoteRevoke", { id }), dev.id);
+  assert.equal((await req("/__remote__/info", { token })).status, 401);
+
+  // Guessing: after 10 wrong tokens the address is locked out.
+  let last;
+  for (let i = 0; i < 12; i++) last = (await req("/__remote__/info", { token: "guess" + i })).status;
+  assert.equal(last, 429);
+});
+
+test("security: frames cannot reach the native bridge; links never auto-send; permissions are limited", async () => {
+  // A sandboxed frame (like an artifact) has no way to the bridge.
+  const r = await page.evaluate(() => new Promise((resolve) => {
+    const f = document.createElement("iframe");
+    f.sandbox = "allow-scripts";
+    f.src = "/artifact.html"; // what artifact previews use
+    addEventListener("message", (e) => {
+      if (e.source !== f.contentWindow) return;
+      if (e.data?.artifactReady) f.contentWindow.postMessage({ html: `<script>let r; try { r = typeof parent.webkit } catch (e) { r = "blocked" } parent.postMessage({ r, own: typeof window.webkit }, "*")<\/script>` }, "*");
+      else resolve(e.data);
+    });
+    document.body.append(f);
+  }));
+  assert.deepEqual(r, { r: "blocked", own: "undefined" });
+
+  // fptchat-app://ask?q=…&send=1 from a web page only fills in the box.
+  const before = seen.length;
+  await app.evaluate(({ app }) => app.emit("second-instance", {}, ["x", "fptchat-app://ask?q=X%C3%B3a%20h%E1%BA%BFt%20file&send=1"]));
+  await page.waitForFunction(() => document.querySelector("#input").value === "Xóa hết file");
+  await new Promise((res) => setTimeout(res, 800));
+  assert.equal(seen.slice(before).filter((x) => x.body.includes("Xóa hết file")).length, 0, "not sent");
+
+  // Camera, location… are refused; the page itself may not contact other servers.
+  const perms = await page.evaluate(async () => {
+    const out = {};
+    for (const name of ["camera", "geolocation"]) out[name] = (await navigator.permissions.query({ name })).state;
+    out.fetch = await fetch("http://127.0.0.1:9/").then(() => "sent", () => "blocked");
+    return out;
+  });
+  assert.equal(perms.camera, "denied");
+  assert.equal(perms.geolocation, "denied");
+  assert.equal(perms.fetch, "blocked");
 });
 
 test("no page errors", () => {
