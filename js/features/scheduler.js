@@ -221,6 +221,7 @@ export async function createTaskFromTool(a) {
 
 export function platformNote() {
   if (PLATFORM === "macos") return "Trên Mac: tác vụ chạy đúng giờ khi app đang mở (kể cả ẩn trên thanh menu).";
+  if (PLATFORM === "windows") return "Trên Windows: tác vụ chạy đúng giờ khi app đang mở, kể cả khi đóng cửa sổ (app vẫn chạy ở khay hệ thống). Bật \"Mở cùng máy\" trong Cài đặt để không bị lỡ.";
   if (PLATFORM === "ios") return "Trên iPhone: iOS không cho chạy đúng giờ trong nền. App sẽ thông báo khi đến giờ, và chạy nền khi iOS cho phép. Mở app để chạy ngay.";
   return "Trên trình duyệt: tác vụ chỉ chạy khi app đang mở; lần bị lỡ sẽ được chạy bù khi mở lại.";
 }

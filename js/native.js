@@ -1,8 +1,13 @@
-// Bridge to the native iOS/macOS shell (apple/). In the browser every call is a no-op.
+// Bridge to the native shells: iOS/macOS (apple/) and Windows (desktop/, Electron).
+// In the browser every call is a no-op.
 export const NATIVE = location.protocol === "fptchat:";
-export const PLATFORM = !NATIVE ? "web" : /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints < 2 ? "macos" : "ios";
+export const PLATFORM = !NATIVE ? "web"
+  : /Electron\//.test(navigator.userAgent) ? "windows"
+  : /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints < 2 ? "macos" : "ios";
+/** Dictation through the native shell (SFSpeechRecognizer); Windows uses the STT model instead. */
+export const NATIVE_DICTATION = NATIVE && PLATFORM !== "windows";
 
-/** Calls WebCoordinator.handle(action:) in Swift and resolves with its reply. */
+/** Calls the shell (WebCoordinator.handle in Swift, handle() in desktop/main.js) and resolves with its reply. */
 export function native(action, data = {}) {
   if (!NATIVE) return Promise.resolve(null);
   return window.webkit.messageHandlers.native.postMessage({ action, ...data });

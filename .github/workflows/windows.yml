@@ -1,0 +1,54 @@
+name: Windows app
+
+on:
+  push:
+    paths:
+      - "desktop/**"
+      - "*.html"
+      - "*.js"
+      - "*.css"
+      - "js/**"
+      - "vendor/**"
+      - "icons/**"
+      - "tests/electron.test.mjs"
+      - ".github/workflows/windows.yml"
+  workflow_dispatch:
+
+jobs:
+  desktop-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        run: |
+          npm install --no-audit --no-fund
+          cd desktop && npm ci --no-audit --no-fund
+      - name: Run Electron tests
+        run: xvfb-run -a node --test tests/electron.test.mjs
+
+  build:
+    needs: desktop-tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        working-directory: desktop
+        run: npm ci --no-audit --no-fund
+      - name: Build installer + portable exe
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npm run dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FPTChat-Windows
+          path: |
+            desktop/dist/FPTChat-Windows-Setup.exe
+            desktop/dist/FPTChat-Windows-Portable.exe
+          if-no-files-found: error

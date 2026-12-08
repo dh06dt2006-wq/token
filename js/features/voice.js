@@ -1,7 +1,7 @@
 // Voice: read answers aloud (speechSynthesis) and dictation (Web Speech API, native SFSpeechRecognizer,
 // or an FPT speech-to-text model via /audio/transcriptions).
 import { settings } from "../state.js";
-import { NATIVE, native, onNative } from "../native.js";
+import { NATIVE_DICTATION, PLATFORM, native, onNative } from "../native.js";
 import { transcribe } from "../api.js";
 import { toPlainText } from "../markdown.js";
 import { toast } from "../ui.js";
@@ -29,9 +29,10 @@ export function speak(markdown, btn) {
   synth.speak(u);
 }
 
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+// Electron exposes webkitSpeechRecognition but it has no speech service behind it.
+const SR = PLATFORM === "windows" ? null : window.SpeechRecognition || window.webkitSpeechRecognition;
 
-export const dictationAvailable = () => NATIVE || !!SR || (!!settings.sttModel && !!window.MediaRecorder && !!navigator.mediaDevices);
+export const dictationAvailable = () => NATIVE_DICTATION || !!SR || (!!settings.sttModel && !!window.MediaRecorder && !!navigator.mediaDevices);
 
 let active = null; // { stop() }
 let nativeCb = null; // callbacks for the current native dictation session
@@ -41,7 +42,7 @@ onNative("dictationEnd", () => { active = null; nativeCb?.onState(false); native
 /** Toggle dictation. onText(text, isFinal) receives the running transcript. */
 export async function toggleDictation(onText, onState) {
   if (active) { active.stop(); return; }
-  if (NATIVE) {
+  if (NATIVE_DICTATION) {
     nativeCb = { onText, onState };
     const ok = await native("dictateStart").catch((e) => { toast(String(e.message || e)); return false; });
     if (!ok) { nativeCb = null; return onState(false); }

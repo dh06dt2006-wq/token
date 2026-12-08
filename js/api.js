@@ -1,6 +1,6 @@
 // OpenAI-compatible API client (FPT AI Marketplace: https://token-api.fpt.ai/v1).
 import { settings, state, DEFAULT_BASE } from "./state.js";
-import { NATIVE, native } from "./native.js";
+import { NATIVE, PLATFORM, native } from "./native.js";
 
 export const apiUrl = (path) => (settings.baseUrl || DEFAULT_BASE).replace(/\/+$/, "") + path;
 
@@ -12,6 +12,8 @@ export async function proxyFetch(url, opts = {}) {
   if (!NATIVE) return fetch(url, opts);
   const { body, ...rest } = opts;
   let q = "/__proxy__?u=" + encodeURIComponent(url);
+  // Electron hands request bodies (FormData included) to the proxy as they are.
+  if (PLATFORM === "windows") return fetch(q, opts);
   if (body != null) {
     if (typeof body !== "string") throw new Error("Native proxy only supports string bodies");
     q += "&b=" + encodeURIComponent(await native("stashBody", { body }));
@@ -146,7 +148,7 @@ export async function transcribe(blob) {
   const fd = new FormData();
   fd.append("file", blob, "speech.webm");
   fd.append("model", settings.sttModel);
-  const res = await ensureOk(await fetch(apiUrl("/audio/transcriptions"), { method: "POST", headers: { Authorization: `Bearer ${settings.apiKey}` }, body: fd }));
+  const res = await ensureOk(await proxyFetch(apiUrl("/audio/transcriptions"), { method: "POST", headers: { Authorization: `Bearer ${settings.apiKey}` }, body: fd }));
   return (await res.json()).text || "";
 }
 

@@ -1,6 +1,6 @@
 # FPT Chat 📱
 
-Ứng dụng chat kiểu Claude cho điện thoại, dùng các model trên **FPT AI Marketplace**
+Ứng dụng chat kiểu Claude cho điện thoại và máy tính (iOS, macOS, Windows, trình duyệt), dùng các model trên **FPT AI Marketplace**
 qua endpoint OpenAI-compatible `https://token-api.fpt.ai/v1/chat/completions`.
 
 Đây là một **PWA** (Progressive Web App): chỉ là HTML/CSS/JS tĩnh, không cần build,
@@ -123,16 +123,46 @@ open FPTChat.xcodeproj
 Web app (`index.html`, `app.js`, …) vẫn là một bộ code duy nhất. Sửa web là cả bản PWA lẫn app gốc
 đều được cập nhật ở lần build tiếp theo.
 
+## App cho Windows 🪟
+Thư mục `desktop/` là app Windows (Electron) chạy chính web app này. Giống app iOS/macOS, app Windows:
+- gọi API qua lớp native nên **không bị CORS**, không cần proxy (đọc trang web bằng công cụ `fetch_url` cũng vậy);
+- lưu API key **mã hoá bằng Windows DPAPI**, không để trong bộ nhớ web;
+- có **biểu tượng ở khay hệ thống**. Bấm ✕ chỉ ẩn cửa sổ, tác vụ đã lên lịch vẫn chạy đúng giờ. Muốn tắt hẳn: chuột phải icon ở khay → Thoát;
+- có phím tắt toàn cục **Alt+Space** để hỏi nhanh, Ctrl+N tạo chat mới, Ctrl+, mở Cài đặt;
+- có thông báo Windows, in / lưu PDF và lưu file xuất ra máy;
+- có tuỳ chọn mở cùng Windows (Cài đặt → Mở cùng máy);
+- mở được qua link `fptchat-app://ask?q=…`.
+
+Nhập bằng giọng nói trên Windows dùng model speech-to-text của FPT: điền ô "Model nhận giọng nói" trong Cài đặt.
+
+### Tải bản build sẵn
+1. Vào tab **Actions** của repo → workflow **Windows app** → lần chạy mới nhất → tải artifact **FPTChat-Windows** (file zip).
+2. Giải nén ra, chọn một trong hai:
+   - `FPTChat-Windows-Setup.exe`: bản cài đặt, có shortcut trên Desktop và Start Menu;
+   - `FPTChat-Windows-Portable.exe`: chạy luôn, không cần cài.
+3. Bản cài chưa được ký số nên Windows SmartScreen sẽ báo *"Windows protected your PC"*. Bấm **More info → Run anyway**.
+
+### Tự chạy / build từ mã nguồn
+```bash
+cd desktop
+npm install
+npm start        # chạy app ở chế độ phát triển
+npm run dist     # build bản cài (chạy trên Windows) → desktop/dist/
+```
+
 ## Bảo mật
-Trên trình duyệt, API key được lưu trong `localStorage` trên chính máy bạn. Trong app iOS/macOS, key nằm trong Keychain. Đừng chia sẻ
+Trên trình duyệt, API key được lưu trong `localStorage` trên chính máy bạn. Trong app iOS/macOS, key nằm trong Keychain; trong app Windows, key được mã hoá bằng DPAPI. Đừng chia sẻ
 URL app kèm máy đã đăng nhập, và đừng commit API key vào repo.
 
 ## Kiểm thử
 ```bash
 npm install && npx playwright install chromium
 npm test        # 17 kiểm thử end-to-end với API giả lập
+
+# App Windows (Electron) với API giả lập; trên Linux không có màn hình thì thêm xvfb-run -a
+(cd desktop && npm install) && npm run test:desktop
 ```
-GitHub Actions chạy bộ kiểm thử này và build app iOS/macOS mỗi lần push.
+GitHub Actions chạy các bộ kiểm thử này và build app iOS/macOS/Windows mỗi lần push.
 
 ## Cấu trúc
 ```
@@ -148,5 +178,6 @@ manifest.webmanifest  thông tin PWA
 icons/                icon app
 proxy/worker.js       CORS proxy (tuỳ chọn) cho Cloudflare Workers
 apple/                app gốc iOS + macOS (SwiftUI, XcodeGen)
-.github/workflows/    build app iOS/macOS trên GitHub Actions
+desktop/              app Windows (Electron): main.js, preload.js (cầu nối), tasks.js (lịch chạy nền)
+.github/workflows/    build app iOS/macOS/Windows trên GitHub Actions
 ```

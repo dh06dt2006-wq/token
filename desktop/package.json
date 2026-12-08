@@ -1,0 +1,76 @@
+{
+  "name": "fptchat-desktop",
+  "productName": "FPT Chat",
+  "version": "1.0.0",
+  "description": "FPT Chat cho Windows",
+  "author": "FPT Chat",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "copy-web": "node scripts/copy-web.mjs",
+    "dist": "node scripts/copy-web.mjs && electron-builder --win --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "com.local.fptchat",
+    "productName": "FPT Chat",
+    "directories": {
+      "output": "dist",
+      "buildResources": "assets"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "store.js",
+      "tasks.js",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "web",
+        "to": "web"
+      }
+    ],
+    "protocols": [
+      {
+        "name": "FPT Chat",
+        "schemes": [
+          "fptchat-app"
+        ]
+      }
+    ],
+    "win": {
+      "icon": "assets/icon.png",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "FPT Chat",
+      "artifactName": "FPTChat-Windows-Setup.${ext}"
+    },
+    "portable": {
+      "artifactName": "FPTChat-Windows-Portable.${ext}"
+    }
+  }
+}

@@ -51,23 +51,23 @@ export function openSettings() {
       testOut.textContent = r.ok ? `✅ Kết nối OK (HTTP ${r.status})` : `⚠️ HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`;
       if (r.ok) { saveSettings(); loadModels(true); }
     } catch (e) {
-      testOut.textContent = "❌ " + e.message + (NATIVE ? " — kiểm tra mạng và Base URL." : " — có thể do CORS, hãy dùng proxy hoặc app iOS/macOS (xem README).");
+      testOut.textContent = "❌ " + e.message + (NATIVE ? " — kiểm tra mạng và Base URL." : " — có thể do CORS, hãy dùng proxy hoặc app iOS/macOS/Windows (xem README).");
     }
   };
   const importInput = el("input", { type: "file", accept: "application/json,.json", hidden: true, onchange: (e) => importData(e.target.files[0]) });
 
   const nativeSec = NATIVE && el("section", {},
     el("h3", { text: "Bảo mật & thiết bị" }),
-    check(PLATFORM === "ios" ? "Khoá app bằng Face ID / Touch ID / mật mã" : "Khoá app bằng Touch ID / mật khẩu", "lockOn"),
+    PLATFORM !== "windows" && check(PLATFORM === "ios" ? "Khoá app bằng Face ID / Touch ID / mật mã" : "Khoá app bằng Touch ID / mật khẩu", "lockOn"),
     PLATFORM === "ios" && check("Rung phản hồi", "haptics"),
-    PLATFORM === "macos" && el("button", { class: "btn ghost", type: "button", text: "Mở cùng máy (Launch at login)…", onclick: async () => toast((await native("toggleLoginItem")) ? "Đã bật mở cùng máy" : "Đã tắt mở cùng máy") }),
+    (PLATFORM === "macos" || PLATFORM === "windows") && el("button", { class: "btn ghost", type: "button", text: "Mở cùng máy (khởi động cùng hệ điều hành)…", onclick: async () => toast((await native("toggleLoginItem")) ? "Đã bật mở cùng máy" : "Đã tắt mở cùng máy") }),
     el("small", { class: "muted", text: "API key được lưu trong Keychain của Apple, không nằm trong bộ nhớ web." }));
 
   const form = el("form", { class: "stack settings", method: "dialog" },
     el("section", {},
       el("h3", { text: "Kết nối" }),
       field("API Key", el("div", { class: "row" }, key, el("button", { type: "button", class: "btn ghost", text: "Hiện", onclick: (e) => { key.type = key.type === "password" ? "text" : "password"; e.target.textContent = key.type === "password" ? "Hiện" : "Ẩn"; } })),
-        NATIVE ? "Lưu trong Keychain trên thiết bị này." : "Chỉ lưu trên trình duyệt này, chỉ gửi tới API."),
+        NATIVE ? (PLATFORM === "windows" ? "Lưu mã hoá (Windows DPAPI) trên máy này." : "Lưu trong Keychain trên thiết bị này.") : "Chỉ lưu trên trình duyệt này, chỉ gửi tới API."),
       field("Base URL", base, NATIVE ? null : "Nếu trình duyệt báo lỗi CORS, đổi sang URL của proxy (xem README)."),
       el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Kiểm tra kết nối", onclick: test })), testOut),
     el("section", {},
@@ -85,9 +85,9 @@ export function openSettings() {
       el("h3", { text: "Công cụ" }),
       check("Cho phép AI dùng công cụ (máy tính, ngày giờ, tìm kiếm, đọc web, ghi nhớ, lên lịch…) nếu model hỗ trợ", "toolsOn"),
       field("Tavily API key (tìm kiếm web)", tavily, "Miễn phí 1.000 lượt/tháng tại tavily.com."),
-      !NATIVE && field("Proxy đọc trang web", fetchProxy, "Trên trình duyệt cần proxy (proxy/worker.js) để đọc web. App iOS/macOS không cần."),
+      !NATIVE && field("Proxy đọc trang web", fetchProxy, "Trên trình duyệt cần proxy (proxy/worker.js) để đọc web. App iOS/macOS/Windows không cần."),
       field("Model tạo ảnh", imageModel, "Dùng cho lệnh /anh và công cụ tạo ảnh (endpoint /images/generations)."),
-      !NATIVE && field("Model nhận giọng nói", sttModel, "Dùng khi trình duyệt không có sẵn nhận giọng nói (/audio/transcriptions).")),
+      (!NATIVE || PLATFORM === "windows") && field("Model nhận giọng nói", sttModel, "Dùng khi trình duyệt không có sẵn nhận giọng nói (/audio/transcriptions).")),
     nativeSec,
     el("section", {},
       el("h3", { text: "Dữ liệu" }),
