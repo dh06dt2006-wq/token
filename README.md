@@ -7,19 +7,49 @@ qua endpoint OpenAI-compatible `https://token-api.fpt.ai/v1/chat/completions`.
 không cần App Store — mở bằng trình duyệt rồi "Thêm vào màn hình chính" là dùng như app thật.
 
 ## Tính năng
-- Giao diện giống Claude (tông kem/cam, chữ serif, sáng/tối theo hệ thống), tối ưu cho điện thoại
-- Trả lời **streaming** theo thời gian thực, có nút **Dừng**
-- Chọn model từ danh sách `/v1/models` (hoặc gõ tên model tuỳ ý)
-- Lịch sử trò chuyện lưu trên máy, tìm kiếm, xoá, xuất JSON
-- Markdown: code block (nút sao chép), bảng, danh sách, trích dẫn, link…
-- Hiển thị phần **suy nghĩ** của model reasoning (`<think>` hoặc `reasoning_content`, ví dụ DeepSeek-R1)
-- Đính kèm **ảnh** (cho model vision), tự nén ảnh trước khi gửi
-- Sửa tin nhắn, tạo lại câu trả lời, system prompt, temperature, max tokens
-- Chạy offline phần giao diện (service worker)
+
+**Trò chuyện**
+- Giao diện kiểu Claude (tông kem/cam, chữ serif, sáng/tối theo hệ thống), tối ưu cho điện thoại.
+- Trả lời **streaming** theo thời gian thực, nút **Dừng**, nút **Tiếp tục ▸** khi câu trả lời bị cắt vì hết token.
+- **Nhánh hội thoại ‹ 1/2 ›**: sửa tin nhắn hay tạo lại câu trả lời đều tạo phiên bản mới, không mất bản cũ. Có thể **tạo lại với model khác**.
+- **So sánh 2 model** cạnh nhau rồi chọn câu trả lời tốt hơn (menu model → ⇄).
+- Tự **đặt tiêu đề**; ghim, đổi tên, nhóm theo ngày, tìm kiếm cả nội dung.
+- Markdown đầy đủ: **tô màu code**, **công thức toán (KaTeX)**, bảng; khối "suy nghĩ" của model reasoning.
+- Thời gian, số token, tốc độ (tok/s); 👍/👎; đọc to câu trả lời; nhập bằng giọng nói.
+- Xuất Markdown, in / lưu PDF, xuất & nhập toàn bộ dữ liệu (JSON).
+
+**Ngữ cảnh & tuỳ biến**
+- **Dự án** (như Claude Projects): hướng dẫn riêng, model mặc định và **tệp kiến thức** (PDF, văn bản, code…) gửi kèm mọi cuộc trò chuyện trong dự án.
+- **Đính kèm**: ảnh (cho model vision), **PDF**, văn bản, code, CSV, JSON. Có thể dán từ clipboard hoặc kéo thả.
+- **Phong cách trả lời**: Ngắn gọn / Giải thích kỹ / Trang trọng / Thân thiện / tự tạo.
+- **Bộ nhớ**: những điều AI nên nhớ về bạn (`/nho …`, nút "Ghi nhớ", hoặc AI tự đề xuất).
+- **Thư viện prompt**: gõ `/` để dùng (`/dich`, `/tomtat`, `/sualoi`, `/email`, `/review`… và prompt tự tạo).
+
+**Công cụ (cho model hỗ trợ function calling)**
+- Máy tính, ngày giờ, **tìm kiếm web** kèm trích dẫn nguồn [1][2] (cần Tavily API key), **đọc trang web**, ghi nhớ, lên lịch, tạo ảnh.
+- Nếu model không hỗ trợ công cụ, app tự nhận ra và chat bình thường.
+- **Artifacts**: code HTML / SVG / Mermaid có nút **Xem trước** (chạy trong khung cô lập), xem các phiên bản, sao chép, tải xuống.
+- **Tạo ảnh**: `/anh <mô tả>` (chọn model ảnh trong Cài đặt → Công cụ).
+
+**Tác vụ đã lên lịch** (như ChatGPT Tasks)
+- Một lần / hằng ngày / các ngày trong tuần / mỗi N giờ. Kết quả vào cuộc trò chuyện riêng + thông báo.
+- Tạo từ sidebar, bằng lệnh `/lich`, hoặc nhờ AI ("mỗi sáng 8h tóm tắt tin AI cho tôi").
+- Giới hạn theo nền tảng:
+  - **Trình duyệt**: chỉ chạy khi app đang mở; lần bị lỡ sẽ được chạy bù khi mở lại.
+  - **Mac**: chạy đúng giờ khi app đang mở, kể cả chỉ còn biểu tượng trên thanh menu.
+  - **iPhone**: iOS không cho chạy đúng giờ trong nền. App báo thông báo đúng giờ, chạy nền khi iOS cho phép, và chạy ngay khi bạn mở app.
+
+**Riêng app iOS / macOS**
+- Gọi API trực tiếp từ Swift: **không bị CORS**, không cần proxy, đọc được mọi trang web.
+- API key lưu trong **Keychain**. Tuỳ chọn **khoá bằng Face ID / Touch ID**.
+- Nhập giọng nói tiếng Việt bằng bộ nhận dạng của Apple, rung phản hồi.
+- iPhone: **chia sẻ** văn bản / link / ảnh từ app khác vào FPT Chat (Share Extension); **Siri / Phím tắt**: "Hỏi FPT Chat".
+- Mac: biểu tượng **thanh menu**, phím tắt toàn hệ thống **⌥Space** để hỏi nhanh, ⌘N, ⌘, ; mở cùng máy.
+- Link `fptchat-app://ask?q=...&send=1` để mở app với câu hỏi (dùng trong Phím tắt / Shortcuts).
 
 ## Chạy thử trên máy tính
 ```bash
-python3 -m http.server 8000
+python3 -m http.server 8000      # hoặc: npm start
 # mở http://localhost:8000
 ```
 Lần đầu mở, app sẽ hiện **Cài đặt** → dán API key của FPT AI Marketplace → **Lưu**.
@@ -45,7 +75,9 @@ lỗi kiểu `Failed to fetch` / `Load failed`, hãy dùng proxy nhỏ trong `pr
 2. Dán nội dung `proxy/worker.js` → Deploy
 3. Trong app, đặt **Base URL** = `https://<ten-worker>.<tai-khoan>.workers.dev/v1`
 
-Proxy chỉ chuyển tiếp request tới `token-api.fpt.ai` và thêm header CORS; API key vẫn do app gửi,
+Proxy chuyển tiếp request tới `token-api.fpt.ai` và thêm header CORS. Đường dẫn `/fetch?url=` giúp công cụ
+"đọc trang web" chạy được trên trình duyệt: điền URL Worker vào **Cài đặt → Công cụ → Proxy đọc trang web**.
+Vì `/fetch` tải được trang bất kỳ, **hãy điền `ALLOWED_ORIGINS`** để chỉ app của bạn dùng được. API key vẫn do app gửi,
 proxy không lưu lại. Nên điền `ALLOWED_ORIGINS` bằng domain app của bạn để người khác không dùng ké.
 
 ## App gốc cho iOS & macOS 🍎
@@ -71,6 +103,9 @@ hoặc chạy `xattr -cr /Applications/FPTChat.app` trong Terminal.
 3. Trên iPhone: **Cài đặt → Cài đặt chung → VPN & Quản lý thiết bị** → tin cậy Apple ID của bạn.
 4. iOS 16 trở lên: bật **Cài đặt → Quyền riêng tư & Bảo mật → Chế độ nhà phát triển**.
 
+Nếu Sideloadly báo lỗi khi ký (thường do Share Extension / App Group với Apple ID miễn phí), bật
+**Advanced Options → Remove app extensions** rồi cài lại. App vẫn chạy đủ, chỉ mất mục "Chia sẻ → FPT Chat".
+
 Với Apple ID miễn phí, app hết hạn sau **7 ngày**, khi đó cần ký lại. Tài khoản Apple Developer
 ($99/năm) cho thời hạn 1 năm và có thể phát hành qua TestFlight.
 
@@ -82,21 +117,32 @@ open FPTChat.xcodeproj
 ```
 - **Mac:** chọn scheme `FPTChat_macOS` → ⌘R.
 - **iPhone:** chọn scheme `FPTChat_iOS`, cắm iPhone vào, vào **Signing & Capabilities** chọn Team
-  (Apple ID của bạn), đổi Bundle Identifier nếu báo trùng → ⌘R.
+  (Apple ID của bạn) cho cả `FPTChat_iOS` và `FPTChatShare`, đổi Bundle Identifier / App Group
+  (`group.com.local.fptchat`, khai báo trong `project.yml` và `apple/Shared/SharedStore.swift`) nếu báo trùng → ⌘R.
 
 Web app (`index.html`, `app.js`, …) vẫn là một bộ code duy nhất. Sửa web là cả bản PWA lẫn app gốc
 đều được cập nhật ở lần build tiếp theo.
 
 ## Bảo mật
-API key được lưu trong `localStorage` của trình duyệt trên chính điện thoại bạn. Đừng chia sẻ
+Trên trình duyệt, API key được lưu trong `localStorage` trên chính máy bạn. Trong app iOS/macOS, key nằm trong Keychain. Đừng chia sẻ
 URL app kèm máy đã đăng nhập, và đừng commit API key vào repo.
+
+## Kiểm thử
+```bash
+npm install && npx playwright install chromium
+npm test        # 17 kiểm thử end-to-end với API giả lập
+```
+GitHub Actions chạy bộ kiểm thử này và build app iOS/macOS mỗi lần push.
 
 ## Cấu trúc
 ```
 index.html            giao diện
 style.css             style kiểu Claude
-app.js                logic chat, streaming, lịch sử, cài đặt
-markdown.js           bộ render Markdown nhỏ, an toàn (escape HTML)
+app.js                khởi động
+js/                   chat, API, cây hội thoại, IndexedDB, công cụ, sidebar, cài đặt
+js/features/          dự án, bộ nhớ, phong cách, prompt, file, artifacts, giọng nói, lịch tác vụ
+vendor/               highlight.js, KaTeX, pdf.js, mermaid (đặt sẵn, không dùng CDN)
+tests/                kiểm thử end-to-end (node:test + Playwright, API giả lập)
 sw.js                 service worker (cache giao diện)
 manifest.webmanifest  thông tin PWA
 icons/                icon app
