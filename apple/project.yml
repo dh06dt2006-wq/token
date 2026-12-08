@@ -24,7 +24,11 @@ targets:
         buildPhase: resources
       - path: ../app.js
         buildPhase: resources
-      - path: ../markdown.js
+      - path: ../js
+        type: folder
+        buildPhase: resources
+      - path: ../vendor
+        type: folder
         buildPhase: resources
       - path: ../icons
         type: folder

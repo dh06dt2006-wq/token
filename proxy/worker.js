@@ -21,6 +21,16 @@ export default {
     if (!allow) return new Response("Forbidden origin", { status: 403, headers: cors });
 
     const url = new URL(request.url);
+
+    // GET /fetch?url=https://… — lets the web app's "read web page" tool load pages that don't allow CORS.
+    if (url.pathname === "/fetch") {
+      const target = url.searchParams.get("url") || "";
+      if (!/^https?:\/\//i.test(target)) return new Response("Bad url", { status: 400, headers: cors });
+      const page = await fetch(target, { headers: { "User-Agent": "Mozilla/5.0 (compatible; FPTChat/1.0)" }, redirect: "follow" });
+      const h = new Headers({ "Content-Type": page.headers.get("Content-Type") || "text/plain", ...cors });
+      return new Response(page.body, { status: page.status, headers: h });
+    }
+
     if (!url.pathname.startsWith("/v1/")) return new Response("Not found", { status: 404, headers: cors });
 
     const upstream = await fetch(UPSTREAM + url.pathname + url.search, {

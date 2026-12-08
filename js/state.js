@@ -1,0 +1,73 @@
+// App settings (small, kept in localStorage; the API key lives in the Keychain on iOS/macOS)
+// and shared runtime state.
+import { NATIVE, native } from "./native.js";
+
+export const DEFAULT_BASE = "https://token-api.fpt.ai/v1";
+const KEY = "fptchat.settings";
+
+export const settings = Object.assign(
+  {
+    apiKey: "",
+    baseUrl: DEFAULT_BASE,
+    system: "",
+    temperature: 0.7,
+    maxTokens: "",
+    enterToSend: false,
+    model: "",
+    // features
+    autoTitle: true,
+    titleModel: "",
+    styleId: "normal",
+    memoryOn: true,
+    toolsOn: true,
+    tavilyKey: "",
+    fetchProxy: "",
+    imageModel: "",
+    sttModel: "",
+    compareModel: "",
+    notifyOn: false,
+    lockOn: false,
+    haptics: true,
+  },
+  JSON.parse(localStorage.getItem(KEY) || "{}")
+);
+
+export function saveSettings() {
+  const copy = { ...settings };
+  if (NATIVE) {
+    // Never keep secrets in web storage inside the native app.
+    native("setSecret", { name: "apiKey", value: settings.apiKey }).catch(() => {});
+    native("setSecret", { name: "tavilyKey", value: settings.tavilyKey }).catch(() => {});
+    delete copy.apiKey;
+    delete copy.tavilyKey;
+    native("syncConfig", { baseUrl: settings.baseUrl, lockOn: settings.lockOn, haptics: settings.haptics }).catch(() => {});
+  }
+  localStorage.setItem(KEY, JSON.stringify(copy));
+}
+
+/** In the native app, load secrets from the Keychain (migrating any old localStorage copy). */
+export async function loadSecrets() {
+  if (!NATIVE) return;
+  for (const name of ["apiKey", "tavilyKey"]) {
+    const v = await native("getSecret", { name }).catch(() => null);
+    if (v) settings[name] = v;
+  }
+  saveSettings();
+}
+
+export const state = {
+  current: null, // active conversation
+  projectId: null, // sidebar project filter / new chats go here
+  controller: null, // AbortController while generating
+  pendingImages: [], // data URLs
+  pendingFiles: [], // {name, text, size}
+  models: JSON.parse(localStorage.getItem("fptchat.models") || "[]"),
+};
+
+/** Per-model capabilities learned at runtime (e.g. a model that rejects `tools`). */
+const caps = JSON.parse(localStorage.getItem("fptchat.caps") || "{}");
+export const getCap = (model, k) => caps[model]?.[k];
+export function setCap(model, k, v) {
+  (caps[model] ||= {})[k] = v;
+  localStorage.setItem("fptchat.caps", JSON.stringify(caps));
+}

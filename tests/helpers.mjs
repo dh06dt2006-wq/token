@@ -1,0 +1,97 @@
+// Test helpers: a tiny static server for the app and a mock OpenAI-compatible API (via page.route).
+import http from "node:http";
+import { readFile } from "node:fs/promises";
+import { extname, join, normalize } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const MIME = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".webmanifest": "application/json", ".woff2": "font/woff2" };
+
+export function startServer(port = 0) {
+  const server = http.createServer(async (req, res) => {
+    let p = decodeURIComponent(new URL(req.url, "http://x").pathname);
+    if (p.endsWith("/")) p += "index.html";
+    const file = normalize(join(ROOT, p));
+    if (!file.startsWith(ROOT)) return res.writeHead(403).end();
+    try {
+      const body = await readFile(file);
+      res.writeHead(200, { "Content-Type": MIME[extname(file)] || "application/octet-stream" }).end(body);
+    } catch {
+      res.writeHead(404).end("not found");
+    }
+  });
+  return new Promise((r) => server.listen(port, "127.0.0.1", () => r({ server, url: `http://127.0.0.1:${server.address().port}/` })));
+}
+
+const sse = (chunks) => chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join("") + "data: [DONE]\n\n";
+const textChunks = (text, finish = "stop", extra = {}) => [
+  ...text.match(/[\s\S]{1,6}/g).map((c) => ({ choices: [{ delta: { content: c } }] })),
+  { choices: [{ delta: {}, finish_reason: finish }], usage: { prompt_tokens: 10, completion_tokens: 42, total_tokens: 52 }, ...extra },
+];
+
+/**
+ * Mock API. Behaviour is chosen from the last user message:
+ *   "TOOL"  -> first a calculator tool call, then an answer using the tool result
+ *   "LONG"  -> stops with finish_reason "length"
+ *   "ERR"   -> HTTP 500
+ *   "MERMAID" -> answer containing a mermaid block
+ * Non-streaming requests (title generation) return {title}.
+ */
+export async function mockApi(page, log = []) {
+  await page.route("**/token-api.fpt.ai/v1/models", (r) => r.fulfill({ json: { data: [{ id: "model-a" }, { id: "model-b" }, { id: "flux-image" }] } }));
+  await page.route("**/token-api.fpt.ai/v1/images/generations", (r) => r.fulfill({ json: { data: [{ b64_json: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=" }] } }));
+  await page.route("**/token-api.fpt.ai/v1/chat/completions", async (r) => {
+    const body = JSON.parse(r.request().postData());
+    log.push(body);
+    const msgs = body.messages;
+    const lastUser = [...msgs].reverse().find((m) => m.role === "user");
+    const text = typeof lastUser.content === "string" ? lastUser.content : lastUser.content[0].text;
+    if (!body.stream) return r.fulfill({ json: { choices: [{ message: { content: "Tiêu đề thử nghiệm" }, finish_reason: "stop" }] } });
+    if (text.includes("ERR")) return r.fulfill({ status: 500, json: { error: { message: "boom" } } });
+    const headers = { "content-type": "text/event-stream" };
+    if (text.includes("TOOL")) {
+      const toolMsg = msgs.find((m) => m.role === "tool");
+      if (!toolMsg) {
+        return r.fulfill({ headers, body: sse([
+          { choices: [{ delta: { tool_calls: [{ index: 0, id: "c1", type: "function", function: { name: "calculator", arguments: "" } }] } }] },
+          { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: '{"expression":' } }] } }] },
+          { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: '"6*7"}' } }] } }] },
+          { choices: [{ delta: {}, finish_reason: "tool_calls" }] },
+        ]) });
+      }
+      return r.fulfill({ headers, body: sse(textChunks(`Kết quả là ${JSON.parse(toolMsg.content).result}.`)) });
+    }
+    if (msgs.some((m) => m.role === "user" && typeof m.content === "string" && m.content.includes("LONG"))) {
+      const cont = msgs.at(-1).content.startsWith("Tiếp tục");
+      return r.fulfill({ headers, body: sse(cont ? textChunks(" phần hai.") : textChunks("Phần một", "length")) });
+    }
+    if (text.includes("MERMAID")) return r.fulfill({ headers, body: sse(textChunks("Sơ đồ:\n\n```mermaid\ngraph TD; A-->B\n```\n")) });
+    const answer = `<think>suy nghĩ</think>Trả lời từ **${body.model}** (${msgs.length} msg). Công thức $E=mc^2$.\n\n\`\`\`python\nprint("hi")\n\`\`\``;
+    return r.fulfill({ headers, body: sse(textChunks(answer)) });
+  });
+}
+
+/** Open the app with an API key preset. */
+export async function openApp(browser, url, { settings = {}, viewport, device } = {}) {
+  const ctx = await browser.newContext(device || { viewport: viewport || { width: 1280, height: 900 } });
+  await ctx.addInitScript((s) => {
+    try {
+      if (!localStorage.getItem("fptchat.settings")) localStorage.setItem("fptchat.settings", JSON.stringify(s));
+    } catch {} // sandboxed iframes (artifact previews) have no storage
+  }, { apiKey: "sk-test", model: "model-a", ...settings });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => m.type() === "error" && !/favicon|Failed to load resource/.test(m.text()) && errors.push(m.text()));
+  const log = [];
+  await mockApi(page, log);
+  await page.goto(url);
+  await page.waitForSelector("#sbBody");
+  return { ctx, page, errors, log };
+}
+
+export async function sendMessage(page, text) {
+  await page.fill("#input", text);
+  await page.click("#sendBtn");
+  await page.waitForFunction(() => !document.querySelector("#sendBtn").classList.contains("stop") && document.querySelectorAll(".msg.assistant .content").length > 0, null, { timeout: 10000 });
+}
