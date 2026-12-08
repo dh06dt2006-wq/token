@@ -26,6 +26,7 @@ jobs:
       - name: Install
         run: |
           npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
           cd desktop && npm ci --no-audit --no-fund
       - name: Run Electron tests
         run: xvfb-run -a node --test tests/electron.test.mjs
