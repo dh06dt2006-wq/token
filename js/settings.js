@@ -45,6 +45,8 @@ export function openSettings() {
   const max = el("input", { class: "field", type: "number", min: 1, placeholder: "mặc định", value: settings.maxTokens });
   const titleModel = el("input", { class: "field", list: "modelDatalist", placeholder: "(dùng model đang chat)", value: settings.titleModel });
   const tavily = secretInput(settings.tavilyKey, "tvly-…");
+  const ghToken = secretInput(settings.githubToken, "github_pat_…");
+  const ghOut = el("small", { class: "muted", role: "status" });
   const subMax = el("input", { class: "field", type: "number", min: 1, max: 6, value: settings.subagentMax ?? 3 });
   const subModel = el("input", { class: "field mono", placeholder: "(model đang chat)", value: settings.subagentModel || "", spellcheck: false, autocomplete: "off" });
   const voiceLang = el("select", { class: "field" },
@@ -63,6 +65,7 @@ export function openSettings() {
     settings.maxTokens = max.value;
     settings.titleModel = titleModel.value.trim();
     settings.tavilyKey = tavily.secret();
+    settings.githubToken = ghToken.secret();
     settings.subagentMax = Math.min(6, Math.max(1, Number(subMax.value) || 3));
     settings.subagentModel = subModel.value.trim();
     settings.voiceLang = voiceLang.value;
@@ -143,6 +146,12 @@ export function openSettings() {
         el("button", { type: "button", class: "btn ghost", text: "🔌 Máy chủ MCP…", onclick: async () => (await import("./features/mcp.js")).manageMcp() }),
         el("button", { type: "button", class: "btn ghost", text: "📁 Workspace…", onclick: async () => (await import("./features/workspace.js")).manageWorkspaces() })),
       field("Tavily API key (tìm kiếm web)", tavily, "Miễn phí 1.000 lượt/tháng tại tavily.com."),
+      el("label", {}, "GitHub token (workspace GitHub)", ghToken,
+        el("small", { class: "muted", text: "Tạo tại github.com/settings/personal-access-tokens → Fine-grained token → chọn repo → quyền Contents: Read and write (thêm Pull requests: Read and write để tạo PR). Sau đó: nút 📁 cạnh ô nhập → Kết nối repo GitHub." }),
+        el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost small", text: "Kiểm tra token", onclick: async () => {
+          ghOut.textContent = "Đang kiểm tra…";
+          try { ghOut.textContent = "✅ Đăng nhập là " + (await (await import("./features/github.js")).whoAmI(ghToken.secret())); } catch (e) { ghOut.textContent = "❌ " + e.message; }
+        } }), ghOut)),
       !NATIVE && field("Proxy đọc trang web", fetchProxy, "Trên trình duyệt cần proxy (proxy/worker.js) để đọc web. App iOS/macOS/Windows không cần."),
       field("Model tạo ảnh", imageModel, "Dùng cho lệnh /anh và công cụ tạo ảnh (endpoint /images/generations)."),
       (!NATIVE || PLATFORM === "windows") && field("Model nhận giọng nói", sttModel, "Dùng khi trình duyệt không có sẵn nhận giọng nói (/audio/transcriptions).")),

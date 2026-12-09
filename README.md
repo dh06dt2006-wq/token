@@ -78,6 +78,20 @@ không cần App Store — mở bằng trình duyệt rồi "Thêm vào màn hì
 - Mỗi workspace có thể có hướng dẫn riêng, ví dụ "dự án React + TypeScript, chạy test bằng npm test".
 - Dùng được trên: app Windows, app macOS, app iPhone/iPad (chọn thư mục trong app Tệp; thư mục "Luna" của app cũng hiện trong Tệp), Chrome/Edge trên máy tính. Safari / iPhone trên trình duyệt thì dùng **Truy cập từ xa** để làm việc với thư mục của máy tính.
 
+**Workspace GitHub — làm việc thẳng trên repo, tự commit** (nút 📁 → Kết nối repo GitHub…)
+1. Tạo token tại github.com → Settings → Developer settings → **Personal access tokens → Fine-grained tokens** → chọn repo →
+   quyền **Contents: Read and write** (thêm **Pull requests: Read and write** nếu muốn tạo PR từ Luna).
+2. Dán vào **Cài đặt → Công cụ → GitHub token** → *Kiểm tra token*.
+3. Nút 📁 → **Kết nối repo GitHub…** → nhập `owner/repo` hoặc link repo → chọn **nhánh gốc** → Kết nối.
+- AI đọc, tìm, sửa, tạo file trong repo bằng các công cụ workspace như với thư mục trên máy (mỗi lần ghi vẫn hỏi bạn).
+- Mỗi cuộc trò chuyện có **nhánh riêng `luna/…`** tách từ nhánh gốc. **Sau mỗi lượt trả lời có thay đổi**, Luna tự **commit**
+  tất cả file đã sửa thành một commit lên nhánh đó; câu trả lời hiện "📦 Đã commit … · mã commit" (bấm để xem trên GitHub).
+  Nhánh gốc không bao giờ bị sửa.
+- Menu 📁: mở nhánh trên GitHub, **Tạo Pull Request** vào nhánh gốc, commit lại thay đổi đang chờ (nếu lần trước lỗi), hoặc bỏ thay đổi.
+- Nếu người khác push lên nhánh `luna/…` ở file khác, commit tiếp theo nằm trên commit của họ; nếu đụng cùng file, Luna giữ lại thay đổi và báo.
+- Chạy được trên mọi nền tảng (kể cả trình duyệt và iPhone) vì chỉ dùng GitHub API. Điện thoại dùng Truy cập từ xa thì máy tính
+  gắn token của nó. Giới hạn: file tối đa 5 MB; tìm kiếm nội dung quét tối đa 150 file mỗi lần; AI không chạy được lệnh build/test của repo.
+
 **Kỹ năng & MCP** (nút ⭐ cạnh ô nhập, Cài đặt → Công cụ)
 - **Kỹ năng** bật theo từng cuộc trò chuyện. Mỗi kỹ năng thêm hướng dẫn chuyên môn và công cụ cho AI:
   - 💻 **Lập trình**: quy trình đọc → sửa code trong workspace, **chạy thử JavaScript** trong sandbox (không có mạng, giới hạn 15 giây).

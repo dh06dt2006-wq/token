@@ -151,7 +151,7 @@ async function createFile({ filename, content, sheets, save_to_workspace, path }
   if (save_to_workspace && ctx.workspace) {
     const { writeWorkspaceFile } = await import("./workspace.js");
     const target = path || name;
-    out.savedTo = (await writeWorkspaceFile(ctx.workspace, target, blob)) ? `${ctx.workspace.name}/${target}` : undefined;
+    out.savedTo = (await writeWorkspaceFile(ctx.workspace, target, blob, ctx.conv)) ? `${ctx.workspace.name}/${target}` : undefined;
   }
   ctx.outFiles.push(out);
   return { created: true, filename: name, bytes: blob.size, saved_to_workspace: out.savedTo || false, note: "File đã hiện cho người dùng tải về. Đừng chèn nội dung file hay link vào câu trả lời." };
@@ -165,7 +165,7 @@ async function runJavascript({ code, workspace_files }, ctx) {
   if (workspace_files?.length) {
     if (!ctx.workspace) throw new Error("Cuộc trò chuyện chưa gắn workspace");
     const { readText } = await import("./workspace.js");
-    for (const p of workspace_files.slice(0, 20)) files[p] = await readText(ctx.workspace, p);
+    for (const p of workspace_files.slice(0, 20)) files[p] = await readText(ctx.workspace, p, ctx.conv);
   }
   const r = await runJs(code, { files });
   return { ok: r.ok, console: r.logs.join("\n").slice(0, 20000), result: r.result, error: r.error };

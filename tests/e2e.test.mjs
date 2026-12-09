@@ -795,3 +795,94 @@ test("guard: parallel subagents ask one question at a time and say who is asking
   await page.locator("dialog.guard-sheet[open] button:has-text('Cho phép lần này')").click();
   assert.deepEqual(await page.evaluate(() => window.__answers), [false, true]);
 }));
+
+test("GitHub workspace: connect a repo, each turn with changes is one commit on the conversation's luna/ branch", () => withApp({ settings: { githubToken: "ghp_test" } }, async ({ page, log }) => {
+  const g = log.gh;
+  const mainHead = g.refs["heads/main"];
+  const confirms = [];
+  page.on("dialog", (d) => { confirms.push(d.message()); d.accept(); });
+  await page.evaluate(() => { window.open = (u) => { window.__opened = u; }; });
+  const turn = async (text) => {
+    const before = await page.locator(".msg.assistant").count();
+    await page.fill("#input", text);
+    await page.click("#sendBtn");
+    await page.waitForFunction((n) => document.querySelectorAll(".msg.assistant").length > n && !document.querySelector("#sendBtn").classList.contains("stop"), before, { timeout: 10000 });
+    return page.locator(".msg.assistant").last();
+  };
+  const call = (name, args) => `CALLTOOL ${JSON.stringify({ name, args })}`;
+  const lunaRef = () => Object.keys(g.refs).find((k) => k.startsWith("heads/luna/"));
+
+  // Connect the repo from the workspace menu.
+  await page.click("#wsBtn");
+  await page.click(".menu-item:has-text('Kết nối repo GitHub')");
+  const form = page.locator("dialog:has(h2:text-is('Kết nối repo GitHub'))");
+  await form.locator("input").fill("https://github.com/acme/demo");
+  await form.locator("button:has-text('Kiểm tra')").click();
+  await form.locator("text=token được ghi").waitFor();
+  assert.deepEqual(await form.locator("select option").allInnerTexts(), ["main (mặc định)", "dev"]);
+  await form.locator("button:has-text('Kết nối')").click();
+  await page.waitForFunction(() => document.querySelector("#wsBtn span").textContent === "acme/demo");
+
+  // Turn 1: edit a file → branch luna/… from main, one commit, main untouched.
+  let msg = await turn(call("ws_edit_file", { path: "src/app.js", old_text: "TODO: fix", new_text: "DONE" }));
+  await msg.locator(".commit-line").waitFor();
+  assert.match(confirms[0], /muốn sửa file trong workspace “acme\/demo” \(sẽ được commit lên nhánh luna\/… mới\)/);
+  const branch = lunaRef();
+  assert.ok(branch, "branch created");
+  const c1 = g.refs[branch];
+  assert.deepEqual(g.commits[c1].parents, [mainHead]);
+  assert.equal(g.text(c1, "src/app.js"), "console.log(1);\n// DONE this\n");
+  assert.equal(g.text(c1, "README.md"), "# Demo\n", "other files kept");
+  assert.match(g.commits[c1].message, /^Luna: CALLTOOL/);
+  assert.match(g.commits[c1].message, /- src\/app\.js/);
+  assert.equal(g.refs["heads/main"], mainHead, "main untouched");
+  assert.match((await msg.locator(".commit-line").textContent()).replace(/\s+/g, " "), new RegExp(`Đã commit 1 file lên ${branch.slice(6)} · ${c1.slice(0, 7)}`));
+  assert.equal(await msg.locator(".commit-line a").getAttribute("href"), `https://github.com/acme/demo/commit/${c1}`);
+  assert.ok(g.calls.every((c) => c.auth === "Bearer ghp_test" && c.version === "2022-11-28"));
+
+  // Turn 2: reading sees the branch; no change → no commit.
+  msg = await turn(call("ws_read_file", { path: "src/app.js" }));
+  assert.match(await msg.innerText(), /DONE this/);
+  assert.equal(await msg.locator(".commit-line").count(), 0);
+  assert.equal(g.refs[branch], c1);
+
+  // Turn 3: a new file → second commit on top of the first.
+  msg = await turn(call("ws_write_file", { path: "docs/new.md", content: "Mới" }));
+  await msg.locator(".commit-line").waitFor();
+  const c2 = g.refs[branch];
+  assert.deepEqual(g.commits[c2].parents, [c1]);
+  assert.equal(g.text(c2, "docs/new.md"), "Mới");
+  msg = await turn(call("ws_list_files", { path: ".", recursive: true }));
+  assert.match(await msg.innerText(), /docs\/new\.md/);
+
+  // Commit refused → explained, changes kept, retried from the workspace menu.
+  g.failCommit = 1;
+  msg = await turn(call("ws_write_file", { path: "a.txt", content: "A" }));
+  await msg.locator(".notice").waitFor();
+  assert.match(await msg.locator(".notice").innerText(), /Chưa commit được lên GitHub: Token không có quyền/);
+  assert.equal(g.refs[branch], c2);
+  await page.click("#wsBtn");
+  await page.click(".menu-item:has-text('Commit thay đổi đang chờ (1)')");
+  for (let i = 0; i < 50 && g.refs[branch] === c2; i++) await page.waitForTimeout(100);
+  const c3 = g.refs[branch];
+  assert.notEqual(c3, c2);
+  assert.equal(g.text(c3, "a.txt"), "A");
+  assert.deepEqual(await page.evaluate(async () => (await import("/js/state.js")).state.current.ghPending), {});
+
+  // Someone else pushed to the branch (another file): the next commit goes on top of theirs.
+  const ext = (() => { const entries = g.trees[g.commits[c3].tree].map((e) => (e.path === "README.md" ? { ...e, sha: (() => { const s = "f".repeat(40); g.blobs[s] = Buffer.from("# Đổi từ ngoài\n").toString("base64"); return s; })() } : e)); const t = "e".repeat(40); g.trees[t] = entries; const c = "d".repeat(40); g.commits[c] = { tree: t, parents: [c3], message: "external" }; return c; })();
+  g.refs[branch] = ext;
+  msg = await turn(call("ws_write_file", { path: "b.txt", content: "B" }));
+  await msg.locator(".commit-line").waitFor();
+  const c4 = g.refs[branch];
+  assert.deepEqual(g.commits[c4].parents, [ext]);
+  assert.equal(g.text(c4, "README.md"), "# Đổi từ ngoài\n", "their change kept");
+  assert.equal(g.text(c4, "b.txt"), "B");
+
+  // Pull request from the conversation's branch into main.
+  await page.click("#wsBtn");
+  await page.click(".menu-item:has-text('Tạo Pull Request')");
+  for (let i = 0; i < 50 && !g.pulls.length; i++) await page.waitForTimeout(100);
+  assert.deepEqual([g.pulls[0].head, g.pulls[0].base], [branch.slice(6), "main"]);
+  await page.waitForFunction(() => window.__opened === "https://github.com/acme/demo/pull/1");
+}));

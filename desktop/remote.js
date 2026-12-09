@@ -198,7 +198,7 @@ async function proxy(req, res, url) {
   const target = allowedTarget(url.searchParams.get("u") || "");
   if (!target) return send(res, 400, "Only https:// URLs are allowed");
   const headers = {};
-  for (const k of ["authorization", "content-type", "accept", "mcp-session-id", "mcp-protocol-version", "x-api-key", "anthropic-version", "anthropic-beta"]) if (req.headers[k]) headers[k] = req.headers[k];
+  for (const k of ["authorization", "content-type", "accept", "mcp-session-id", "mcp-protocol-version", "x-api-key", "anthropic-version", "anthropic-beta", "x-github-api-version"]) if (req.headers[k]) headers[k] = req.headers[k];
   // The phone has no API keys: add this computer's key for calls to one of its AI sources.
   const base = String(opts.getBaseUrl() || "").replace(/\/+$/, "");
   const source = opts.sourceForUrl ? opts.sourceForUrl(target.href) : null;
@@ -216,7 +216,7 @@ async function proxy(req, res, url) {
   const body = req.method === "GET" || req.method === "HEAD" ? undefined : await readBody(req);
   // The computer's model list applies to phones too: a phone cannot ask for another model.
   const allowed = opts.allowedModels ? opts.allowedModels() : [];
-  if (allowed.length && (source || (base && target.href.startsWith(base + "/"))) && body && body.length) {
+  if (allowed.length && !source?.internal && (source || (base && target.href.startsWith(base + "/"))) && body && body.length) {
     let model;
     try { model = JSON.parse(body.toString("utf8")).model; } catch {}
     // Extra sources are listed by key ("p_x:model"), the request carries the bare model id.

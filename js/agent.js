@@ -47,7 +47,7 @@ export function composeSystem(conv) {
   if (style.prompt) parts.push("Phong cách trả lời: " + style.prompt);
   const skills = skillsPrompt(conv);
   if (skills) parts.push(skills);
-  const ws = workspacePrompt(findWorkspace(conv?.workspaceId));
+  const ws = workspacePrompt(findWorkspace(conv?.workspaceId), conv);
   if (ws) parts.push(ws);
   const mem = memoryPrompt();
   if (mem) parts.push(mem);

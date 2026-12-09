@@ -164,6 +164,10 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 
 .err { background: color-mix(in srgb, var(--danger) 10%, transparent); color: var(--danger); border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent); border-radius: 12px; padding: 10px 12px; font: 14px var(--sans); white-space: pre-wrap; }
 .notice { background: color-mix(in srgb, #E0A100 12%, transparent); color: var(--text, inherit); border: 1px solid color-mix(in srgb, #E0A100 35%, transparent); border-radius: 12px; padding: 10px 12px; font: 13.5px var(--sans); margin-top: 8px; }
+.commit-line { margin-top: 8px; font: 13px var(--sans); color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; }
+.commit-line code { font-size: 12px; }
+.commit-line a { color: var(--accent-2); }
+.commit-line small { flex-basis: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .cursor::after { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); margin-left: 4px; vertical-align: middle; animation: pulse 1s infinite ease-in-out; }
 @keyframes pulse { 0%,100% { transform: scale(.6); opacity: .5 } 50% { transform: scale(1); opacity: 1 } }

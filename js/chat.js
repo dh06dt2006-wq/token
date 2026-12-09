@@ -193,6 +193,10 @@ export function fillAssistant(node, msg, streaming) {
   if (msg.images?.length) html += `<div class="gen-imgs">${msg.images.map((u) => (/^data:image\//.test(u) ? `<a href="${escapeHtml(u)}" target="_blank"><img src="${escapeHtml(u)}" alt="Ảnh được tạo"></a>` : `<a class="ext-img" href="${escapeHtml(u)}" target="_blank" rel="noopener noreferrer">🖼 Mở ảnh được tạo</a>`)).join("")}</div>`;
   if (msg.outFiles?.length) html += `<div class="out-files">${msg.outFiles.map((f, i) => `<a class="out-file" href="${escapeHtml(f.dataUrl)}" download="${escapeHtml(f.name)}" data-i="${i}">${ICON.file}<span><b>${escapeHtml(f.name)}</b><small>${fmtNum(Math.ceil(f.size / 1024))} KB${f.savedTo ? " · đã lưu vào " + escapeHtml(f.savedTo) : ""}</small></span>${ICON.arrowDown}</a>`).join("")}</div>`;
   if (msg.sources?.length) html += `<div class="sources"><b>Nguồn</b>${msg.sources.map((s) => `<a href="${escapeHtml(s.url)}" target="_blank" rel="noopener"><span>${s.n}</span>${escapeHtml(s.title || s.url)}</a>`).join("")}</div>`;
+  if (msg.commit && !streaming) {
+    const c = msg.commit;
+    html += `<div class="commit-line">📦 Đã commit ${c.files.length} file lên <code>${escapeHtml(c.branch)}</code> · <a href="${escapeHtml(c.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(c.sha.slice(0, 7))}</a><small>${escapeHtml(c.files.slice(0, 6).join(", ") + (c.files.length > 6 ? "…" : ""))}</small></div>`;
+  }
   if (msg.notice && !streaming && !msg.error) html += `<div class="notice" role="status">${escapeHtml(msg.notice)}</div>`;
   if (msg.error) html += `<div class="err">${escapeHtml(msg.error)}</div>`;
   if (msg.stopped && !streaming) html += `<div class="muted small">⏹ Đã dừng</div>`;
@@ -307,6 +311,20 @@ async function continueNode(conv, n) {
 
 // ---------------- generation ----------------
 
+/** After a turn in a GitHub workspace: commit what the AI changed to the conversation's branch. */
+async function afterTurn(conv, userNode, nodes) {
+  if (!conv.ghPending || !Object.keys(conv.ghPending).length) return;
+  const target = nodes.find((n) => !n.error) || nodes[0];
+  try {
+    const { commitConversation } = await import("./features/workspace.js");
+    const text = typeof userNode.content === "string" ? userNode.content : "";
+    const c = await commitConversation(conv, text, target.model);
+    if (c) target.commit = c;
+  } catch (e) {
+    target.notice = `⚠️ Chưa commit được lên GitHub: ${e.message} Thay đổi vẫn được giữ — mở menu workspace (📁) → Commit thay đổi đang chờ.`;
+  }
+}
+
 const pending = new Map();
 function cancelPaint(n) {
   if (pending.has(n.id)) cancelAnimationFrame(pending.get(n.id));
@@ -357,6 +375,7 @@ export async function runAssistant(conv, userNode, models = [settings.model], { 
     }
   }));
   nodes.forEach(cancelPaint);
+  await afterTurn(conv, userNode, nodes);
   if (state.controller === controller) {
     state.controller = null;
     setBusy(false);

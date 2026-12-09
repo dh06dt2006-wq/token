@@ -39,7 +39,85 @@ const textChunks = (text, finish = "stop", extra = {}) => [
  *   "ECHO:<text>" -> answers exactly <text> (a model that was manipulated into writing an attack)
  * Non-streaming requests (title generation) return {title}.
  */
+/**
+ * In-memory GitHub (REST API subset used by GitHub workspaces). Repo acme/demo, branches main and dev.
+ * Exposed to tests as `log.gh`: { refs, commits, trees, blobs, calls, failCommit, failPull }.
+ */
+function mockGitHub(page, log) {
+  let n = 0;
+  const id = () => (++n).toString(16).padStart(40, "0");
+  const g = { refs: {}, commits: {}, trees: {}, blobs: {}, calls: [], failCommit: 0, pulls: [] };
+  const blob = (text) => { const sha = id(); g.blobs[sha] = Buffer.from(text).toString("base64"); return sha; };
+  const tree = (entries) => { const sha = id(); g.trees[sha] = entries; return sha; };
+  const commit = (treeSha, parents, message) => { const sha = id(); g.commits[sha] = { tree: treeSha, parents, message }; return sha; };
+  const t0 = tree([
+    { path: "README.md", type: "blob", sha: blob("# Demo\n"), size: 7 },
+    { path: "src/app.js", type: "blob", sha: blob("console.log(1);\n// TODO: fix this\n"), size: 34 },
+  ]);
+  g.refs["heads/main"] = commit(t0, [], "init");
+  g.refs["heads/dev"] = g.refs["heads/main"];
+  g.text = (commitSha, path) => { const e = g.trees[g.commits[commitSha].tree].find((x) => x.path === path); return e && Buffer.from(g.blobs[e.sha], "base64").toString(); };
+  log.gh = g;
+  return page.route("**/api.github.com/**", async (r) => {
+    const req = r.request();
+    const u = new URL(req.url());
+    const p = u.pathname;
+    const method = req.method();
+    const body = req.postData() ? JSON.parse(req.postData()) : null;
+    g.calls.push({ method, path: p, auth: req.headers().authorization, version: req.headers()["x-github-api-version"], body });
+    const json = (status, j) => r.fulfill({ status, json: j });
+    if (req.headers().authorization !== "Bearer ghp_test") return json(401, { message: "Bad credentials" });
+    if (p === "/user") return json(200, { login: "tester" });
+    const m = /^\/repos\/acme\/demo(\/.*)?$/.exec(p);
+    if (!m) return json(404, { message: "Not Found" });
+    const rest = m[1] || "";
+    if (!rest) return json(200, { default_branch: "main", private: true, permissions: { push: true }, html_url: "https://github.com/acme/demo" });
+    if (rest.startsWith("/branches")) return json(200, Object.keys(g.refs).map((k) => ({ name: k.slice(6) })));
+    let x;
+    if ((x = /^\/git\/ref\/(heads\/.+)$/.exec(rest))) {
+      const sha = g.refs[decodeURIComponent(x[1])];
+      return sha ? json(200, { object: { sha } }) : json(404, { message: "Not Found" });
+    }
+    if (rest === "/git/refs" && method === "POST") {
+      const k = body.ref.replace(/^refs\//, "");
+      if (g.refs[k]) return json(422, { message: "Reference already exists" });
+      g.refs[k] = body.sha;
+      return json(201, { ref: body.ref, object: { sha: body.sha } });
+    }
+    if ((x = /^\/git\/refs\/(heads\/.+)$/.exec(rest)) && method === "PATCH") {
+      const k = decodeURIComponent(x[1]);
+      if (g.failCommit) { g.failCommit--; return json(403, { message: "Resource not accessible by personal access token" }); }
+      if (!body.force && g.commits[body.sha].parents[0] !== g.refs[k]) return json(422, { message: "Update is not a fast forward" });
+      g.refs[k] = body.sha;
+      return json(200, { object: { sha: body.sha } });
+    }
+    if ((x = /^\/git\/commits\/(\w+)$/.exec(rest))) {
+      const c = g.commits[x[1]];
+      return c ? json(200, { sha: x[1], tree: { sha: c.tree }, parents: c.parents.map((sha) => ({ sha })), message: c.message }) : json(404, { message: "Not Found" });
+    }
+    if ((x = /^\/git\/trees\/(\w+)$/.exec(rest))) return json(200, { sha: x[1], tree: g.trees[x[1]], truncated: false });
+    if ((x = /^\/git\/blobs\/(\w+)$/.exec(rest))) return json(200, { sha: x[1], content: g.blobs[x[1]], encoding: "base64" });
+    if (rest === "/git/blobs" && method === "POST") {
+      const sha = id();
+      g.blobs[sha] = body.encoding === "base64" ? body.content : Buffer.from(body.content).toString("base64");
+      return json(201, { sha });
+    }
+    if (rest === "/git/trees" && method === "POST") {
+      const merged = new Map((g.trees[body.base_tree] || []).map((e) => [e.path, e]));
+      for (const e of body.tree) merged.set(e.path, { path: e.path, type: "blob", sha: e.sha, size: Buffer.from(g.blobs[e.sha], "base64").length });
+      return json(201, { sha: tree([...merged.values()]) });
+    }
+    if (rest === "/git/commits" && method === "POST") return json(201, { sha: commit(body.tree, body.parents, body.message) });
+    if (rest.startsWith("/pulls") && method === "POST") {
+      g.pulls.push(body);
+      return json(201, { number: g.pulls.length, html_url: "https://github.com/acme/demo/pull/" + g.pulls.length });
+    }
+    return json(404, { message: "Not Found" });
+  });
+}
+
 export async function mockApi(page, log = []) {
+  await mockGitHub(page, log);
   await page.route("**/api.tavily.com/search", async (r) => {
     const { query } = JSON.parse(r.request().postData());
     log.push({ tavily: query });

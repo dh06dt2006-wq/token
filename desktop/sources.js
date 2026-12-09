@@ -16,7 +16,9 @@ function all(cfg, getSecret) {
   const main = { id: "main", baseUrl: trim(cfg.baseUrl), kind: kindOf(cfg.baseUrl), key: getSecret("apiKey") || "" };
   const extra = (Array.isArray(cfg.providers) ? cfg.providers : []).filter((p) => p && p.id && p.baseUrl && p.enabled !== false)
     .map((p) => ({ id: String(p.id), baseUrl: trim(p.baseUrl), kind: p.kind === "anthropic" ? "anthropic" : kindOf(p.baseUrl), key: keys[p.id] || "" }));
-  return [main, ...extra];
+  // Not an AI source: lets a phone on Remote access use GitHub workspaces with the computer's token.
+  const github = { id: "github", baseUrl: "https://api.github.com", kind: "openai", key: getSecret("githubToken") || "", internal: true };
+  return [main, ...extra, github];
 }
 
 /** model key -> { source, model } */

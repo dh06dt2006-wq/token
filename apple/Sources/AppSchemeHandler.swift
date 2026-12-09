@@ -132,7 +132,7 @@ final class AppSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionDataDelega
         for (key, value) in original.allHTTPHeaderFields ?? [:] {
             let k = key.lowercased()
             if ["authorization", "content-type", "accept", "mcp-session-id", "mcp-protocol-version", "last-event-id",
-                "x-api-key", "anthropic-version", "anthropic-beta", "anthropic-dangerous-direct-browser-access"].contains(k) {
+                "x-api-key", "anthropic-version", "anthropic-beta", "anthropic-dangerous-direct-browser-access", "x-github-api-version"].contains(k) {
                 req.setValue(value, forHTTPHeaderField: key)
             }
         }

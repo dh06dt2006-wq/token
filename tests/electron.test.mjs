@@ -438,3 +438,17 @@ test("security: frames cannot reach the native bridge; links never auto-send; pe
 test("no page errors", () => {
   assert.deepEqual(errors, []);
 });
+
+test("phones on Remote access use GitHub workspaces with the computer's GitHub token", () => {
+  const sources = createRequire(join(DESKTOP, "package.json"))("./sources.js");
+  const secrets = { apiKey: "sk-main", githubToken: "ghp_host", providerKeys: "{}" };
+  const cfg = { baseUrl: "https://token-api.fpt.ai/v1", providers: [] };
+  const s = sources.forUrl("https://api.github.com/repos/acme/demo/git/trees/abc?recursive=1", cfg, (k) => secrets[k]);
+  assert.equal(s.id, "github");
+  assert.ok(s.internal, "not an AI source: the allowed-model check skips it");
+  const headers = { accept: "application/vnd.github+json" };
+  sources.authorize(headers, s);
+  assert.equal(headers.authorization, "Bearer ghp_host");
+  assert.equal(sources.forUrl("https://api.github.com.evil.test/x", cfg, (k) => secrets[k]), null, "only api.github.com itself");
+  assert.equal(sources.resolve("model-a", cfg, (k) => secrets[k]).source.id, "main", "AI models still resolve to AI sources");
+});

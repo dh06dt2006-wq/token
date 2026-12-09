@@ -127,7 +127,7 @@ async function proxy(req, url) {
   const headers = {};
   for (const [k, v] of req.headers) {
     if (["authorization", "content-type", "accept", "mcp-session-id", "mcp-protocol-version", "last-event-id",
-      "x-api-key", "anthropic-version", "anthropic-beta", "anthropic-dangerous-direct-browser-access"].includes(k.toLowerCase())) headers[k] = v;
+      "x-api-key", "anthropic-version", "anthropic-beta", "anthropic-dangerous-direct-browser-access", "x-github-api-version"].includes(k.toLowerCase())) headers[k] = v;
   }
   let body;
   const bodyId = url.searchParams.get("b");

@@ -27,6 +27,7 @@ export const settings = Object.assign(
     subagentMax: 3, // how many run at the same time (1–6)
     subagentModel: "", // model for subagents ("" = the chat's model)
     tavilyKey: "",
+    githubToken: "", // GitHub personal access token for GitHub workspaces (secret)
     fetchProxy: "",
     imageModel: "",
     sttModel: "",
@@ -54,17 +55,20 @@ export function saveSettings() {
     // Never keep secrets in web storage inside the native app.
     native("setSecret", { name: "apiKey", value: settings.apiKey }).catch(() => {});
     native("setSecret", { name: "tavilyKey", value: settings.tavilyKey }).catch(() => {});
+    native("setSecret", { name: "githubToken", value: settings.githubToken || "" }).catch(() => {});
     native("setSecret", { name: "providerKeys", value: JSON.stringify(settings.providerKeys || {}) }).catch(() => {});
     delete copy.apiKey;
     delete copy.tavilyKey;
+    delete copy.githubToken;
     delete copy.providerKeys;
     const providers = (settings.providers || []).map(({ id, name, baseUrl, kind, enabled }) => ({ id, name, baseUrl, kind, enabled: enabled !== false }));
     native("syncConfig", { baseUrl: settings.baseUrl, lockOn: settings.lockOn, haptics: settings.haptics, allowedModels: settings.allowedModels || [], providers, providersJSON: JSON.stringify(providers) }).catch(() => {});
   } else if (vaultOn() && unlocked()) {
     // Web version with a data password: API keys are stored encrypted, not in plain localStorage.
-    saveSecrets({ apiKey: settings.apiKey, tavilyKey: settings.tavilyKey, providerKeys: settings.providerKeys || {} });
+    saveSecrets({ apiKey: settings.apiKey, tavilyKey: settings.tavilyKey, githubToken: settings.githubToken || "", providerKeys: settings.providerKeys || {} });
     delete copy.apiKey;
     delete copy.tavilyKey;
+    delete copy.githubToken;
     delete copy.providerKeys;
   }
   localStorage.setItem(KEY, JSON.stringify(copy));
@@ -76,7 +80,7 @@ export async function loadSecrets() {
     if (vaultOn() && unlocked()) Object.assign(settings, Object.fromEntries(Object.entries(await loadSecretsFromVault()).filter(([, v]) => v)));
     return;
   }
-  for (const name of ["apiKey", "tavilyKey"]) {
+  for (const name of ["apiKey", "tavilyKey", "githubToken"]) {
     const v = await native("getSecret", { name }).catch(() => null);
     if (v) settings[name] = v;
   }
