@@ -697,6 +697,8 @@ test("sources: add an OpenAI-compatible source and Claude, models grouped, chats
   assert.deepEqual(groups, ["FPT AI Marketplace", "llm.example.test", "Anthropic Claude"]);
   await page.click(".model-opt:text-is('other-2')");
   await sendMessage(page, "Chào nguồn hai");
+  await page.locator(".msg.assistant .content", { hasText: "Nguồn hai trả lời (other-2)" }).waitFor();
+  await page.waitForFunction(() => !document.querySelector("#sendBtn").classList.contains("stop"));
   const chat2 = log.find((x) => x.second === "chat");
   assert.equal(chat2.auth, "Bearer sk-two");
   assert.equal(chat2.body.model, "other-2", "the source prefix is not sent to the API");
