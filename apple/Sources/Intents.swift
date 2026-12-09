@@ -1,7 +1,7 @@
 import AppIntents
 
 /// Siri / Shortcuts / Spotlight: "Hỏi Luna".
-struct AskFPTChatIntent: AppIntent {
+struct AskLunaIntent: AppIntent {
     static var title: LocalizedStringResource = "Hỏi Luna"
     static var description = IntentDescription("Mở Luna và gửi câu hỏi của bạn.")
     static var openAppWhenRun: Bool = true
@@ -27,9 +27,9 @@ struct NewChatIntent: AppIntent {
     }
 }
 
-struct FPTChatShortcuts: AppShortcutsProvider {
+struct LunaShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
-        AppShortcut(intent: AskFPTChatIntent(), phrases: ["Hỏi \(.applicationName)", "Ask \(.applicationName)"])
+        AppShortcut(intent: AskLunaIntent(), phrases: ["Hỏi \(.applicationName)", "Ask \(.applicationName)"])
         AppShortcut(intent: NewChatIntent(), phrases: ["Trò chuyện mới với \(.applicationName)", "New chat in \(.applicationName)"])
     }
 }

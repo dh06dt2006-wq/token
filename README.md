@@ -182,12 +182,20 @@ Với Apple ID miễn phí, app hết hạn sau **7 ngày**, khi đó cần ký 
 ```bash
 brew install xcodegen
 cd apple && xcodegen generate
-open FPTChat.xcodeproj
+open Luna.xcodeproj
 ```
-- **Mac:** chọn scheme `FPTChat_macOS` → ⌘R.
-- **iPhone:** chọn scheme `FPTChat_iOS`, cắm iPhone vào, vào **Signing & Capabilities** chọn Team
-  (Apple ID của bạn) cho cả `FPTChat_iOS` và `FPTChatShare`, đổi Bundle Identifier / App Group
+- **Mac:** chọn scheme `Luna_macOS` → ⌘R.
+- **iPhone:** chọn scheme `Luna_iOS`, cắm iPhone vào, vào **Signing & Capabilities** chọn Team
+  (Apple ID của bạn) cho cả `Luna_iOS` và `LunaShare`, đổi Bundle Identifier / App Group
   (`group.com.local.fptchat`, khai báo trong `project.yml` và `apple/Shared/SharedStore.swift`) nếu báo trùng → ⌘R.
+
+> **Nâng cấp từ bản "FPT Chat"** (nếu app trên máy vẫn hiện tên/logo cũ):
+> 1. `git pull`, rồi `cd apple && xcodegen generate` — lệnh này tạo **`Luna.xcodeproj`** mới.
+> 2. Đóng Xcode, xoá `apple/FPTChat.xcodeproj` cũ (đừng mở nó nữa), mở `Luna.xcodeproj`.
+> 3. **Product → Clean Build Folder** (⇧⌘K). Chọn lại Team cho `Luna_iOS` và `LunaShare` (target đã đổi tên).
+> 4. Build lên iPhone: **cài đè, không xoá app cũ** — cùng bundle id nên giữ nguyên lịch sử chat và API key
+>    (xoá app sẽ mất dữ liệu). Nếu icon trên màn hình chính chưa đổi, khởi động lại iPhone.
+> 5. Trên Mac: xoá `FPTChat.app` cũ (trong Applications hoặc thư mục DerivedData) để Dock/Spotlight không mở nhầm bản cũ.
 
 Web app (`index.html`, `app.js`, …) vẫn là một bộ code duy nhất. Sửa web là cả bản PWA lẫn app gốc
 đều được cập nhật ở lần build tiếp theo.

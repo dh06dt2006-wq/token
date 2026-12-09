@@ -26,7 +26,7 @@ export default {
     if (url.pathname === "/fetch") {
       const target = url.searchParams.get("url") || "";
       if (!/^https?:\/\//i.test(target)) return new Response("Bad url", { status: 400, headers: cors });
-      const page = await fetch(target, { headers: { "User-Agent": "Mozilla/5.0 (compatible; FPTChat/1.0)" }, redirect: "follow" });
+      const page = await fetch(target, { headers: { "User-Agent": "Mozilla/5.0 (compatible; Luna/1.0)" }, redirect: "follow" });
       const h = new Headers({ "Content-Type": page.headers.get("Content-Type") || "text/plain", ...cors });
       return new Response(page.body, { status: page.status, headers: h });
     }

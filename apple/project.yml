@@ -1,4 +1,4 @@
-name: FPTChat
+name: Luna
 options:
   bundleIdPrefix: com.local
   deploymentTarget:
@@ -47,23 +47,24 @@ targetTemplates:
         CODE_SIGN_STYLE: Automatic
 
 targets:
-  FPTChat_iOS:
+  Luna_iOS:
     templates: [ChatApp]
     platform: iOS
     settings:
       base:
         TARGETED_DEVICE_FAMILY: "1,2"
     entitlements:
-      path: Generated/FPTChat-iOS.entitlements
+      path: Generated/Luna-iOS.entitlements
       properties:
         com.apple.security.application-groups: [group.com.local.fptchat]
     dependencies:
-      - target: FPTChatShare
+      - target: LunaShare
     info:
       path: Generated/Info-iOS.plist
       properties:
         CFBundleDisplayName: Luna
         CFBundleName: Luna
+        CFBundleIconName: AppIcon
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         ITSAppUsesNonExemptEncryption: false
@@ -86,7 +87,7 @@ targets:
             CFBundleURLSchemes: [fptchat-app]
     scheme: {}
 
-  FPTChat_macOS:
+  Luna_macOS:
     templates: [ChatApp]
     platform: macOS
     info:
@@ -94,6 +95,7 @@ targets:
       properties:
         CFBundleDisplayName: Luna
         CFBundleName: Luna
+        CFBundleIconName: AppIcon
         LSApplicationCategoryType: public.app-category.productivity
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
@@ -104,7 +106,7 @@ targets:
             CFBundleURLSchemes: [fptchat-app]
     scheme: {}
 
-  FPTChatShare:
+  LunaShare:
     type: app-extension
     platform: iOS
     sources:
@@ -112,12 +114,12 @@ targets:
       - path: Shared
     settings:
       base:
-        PRODUCT_NAME: FPTChatShare
+        PRODUCT_NAME: LunaShare
         PRODUCT_BUNDLE_IDENTIFIER: com.local.fptchat.share
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic
     entitlements:
-      path: Generated/FPTChatShare.entitlements
+      path: Generated/LunaShare.entitlements
       properties:
         com.apple.security.application-groups: [group.com.local.fptchat]
     info:

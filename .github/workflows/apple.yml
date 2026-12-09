@@ -45,7 +45,7 @@ jobs:
       - name: Build macOS app (ad-hoc signed)
         run: |
           set -o pipefail
-          xcodebuild -project apple/FPTChat.xcodeproj -scheme FPTChat_macOS -configuration Release \
+          xcodebuild -project apple/Luna.xcodeproj -scheme Luna_macOS -configuration Release \
             -destination 'generic/platform=macOS' -derivedDataPath build \
             CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= CODE_SIGN_ENTITLEMENTS= \
             build 2>&1 | grep -E "error:|warning: .*\.swift|BUILD (SUCCEEDED|FAILED)" || true
@@ -55,7 +55,7 @@ jobs:
       - name: Build iOS app (unsigned .ipa, for sideloading)
         run: |
           set -o pipefail
-          xcodebuild -project apple/FPTChat.xcodeproj -scheme FPTChat_iOS -configuration Release \
+          xcodebuild -project apple/Luna.xcodeproj -scheme Luna_iOS -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             build 2>&1 | grep -E "error:|warning: .*\.swift|BUILD (SUCCEEDED|FAILED)" || true
