@@ -43,17 +43,27 @@ const stripThinking = (s) => {
 };
 
 async function complete(task) {
-  const key = hooks.getKey();
-  if (!key) return { content: "", error: "Chưa có API key" };
   const allowed = hooks.allowedModels ? hooks.allowedModels() : [];
   if (allowed.length && !allowed.includes(task.model)) return { content: "", error: `Model “${task.model}” không nằm trong danh sách được phép` };
-  const url = hooks.getBaseUrl().replace(/\/+$/, "") + "/chat/completions";
+  const { source, model } = hooks.resolve(task.model);
+  const local = /^http:\/\/(localhost|127\.0\.0\.1)[:/]/.test(source.baseUrl + "/");
+  if (!source.key && !local) return { content: "", error: "Chưa có API key" };
+  const anthropic = source.kind === "anthropic";
+  const headers = { "Content-Type": "application/json" };
+  let body;
+  if (anthropic) {
+    headers["x-api-key"] = source.key;
+    headers["anthropic-version"] = "2023-06-01";
+    const system = task.messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
+    body = { model, max_tokens: 16000, messages: task.messages.filter((m) => m.role !== "system") };
+    if (system) body.system = system;
+  } else {
+    if (source.key) headers.Authorization = "Bearer " + source.key;
+    body = { model, messages: task.messages, stream: false };
+  }
   try {
-    const res = await net.fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: "Bearer " + key },
-      body: JSON.stringify({ model: task.model, messages: task.messages, stream: false }),
-      signal: AbortSignal.timeout(120_000),
+    const res = await net.fetch(source.baseUrl + (anthropic ? "/messages" : "/chat/completions"), {
+      method: "POST", headers, body: JSON.stringify(body), signal: AbortSignal.timeout(120_000),
     });
     const raw = await res.text();
     let json = null;
@@ -62,7 +72,9 @@ async function complete(task) {
       const msg = (json && json.error && json.error.message) || raw;
       return { content: "", error: `HTTP ${res.status}: ${String(msg).slice(0, 300)}` };
     }
-    const content = json?.choices?.[0]?.message?.content || "";
+    const content = anthropic
+      ? (json?.content || []).filter((b) => b.type === "text").map((b) => b.text).join("")
+      : json?.choices?.[0]?.message?.content || "";
     return { content: stripThinking(content), error: null };
   } catch (e) {
     return { content: "", error: String(e && e.message ? e.message : e) };

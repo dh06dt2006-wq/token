@@ -1,7 +1,7 @@
 import UIKit
 import UniformTypeIdentifiers
 
-/// "Share → FPT Chat": collects text, links and images and leaves them in the App Group
+/// "Share → Luna": collects text, links and images and leaves them in the App Group
 /// container; the app picks them up (as a new chat draft) the next time it becomes active.
 final class ShareViewController: UIViewController {
     private let label = UILabel()
@@ -9,7 +9,7 @@ final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
-        label.text = "Đang gửi tới FPT Chat…"
+        label.text = "Đang gửi tới Luna…"
         label.numberOfLines = 0
         label.textAlignment = .center
         label.font = .preferredFont(forTextStyle: .headline)
@@ -62,7 +62,7 @@ final class ShareViewController: UIViewController {
         let text = texts.filter { seen.insert($0).inserted }.joined(separator: "\n\n")
         let ok = SharedStore.putCompose(text: text, images: images)
         await MainActor.run {
-            label.text = ok ? "✅ Đã gửi tới FPT Chat.\nMở app FPT Chat để tiếp tục." : "Không chia sẻ được: thiếu App Group (xem README)."
+            label.text = ok ? "✅ Đã gửi tới Luna.\nMở app Luna để tiếp tục." : "Không chia sẻ được: thiếu App Group (xem README)."
         }
         try? await Task.sleep(nanoseconds: 1_300_000_000)
         await MainActor.run { extensionContext?.completeRequest(returningItems: nil) }

@@ -106,7 +106,7 @@ export function unlockScreen() {
     const btn = el("button", { class: "btn primary", type: "submit", text: "Mở khoá" });
     const form = el("form", { class: "vault-lock stack" },
       el("img", { src: "icons/icon.svg", alt: "", width: 56, height: 56 }),
-      el("h2", { text: "FPT Chat đang khoá" }),
+      el("h2", { text: "Luna đang khoá" }),
       el("p", { class: "muted small", text: "Dữ liệu trên máy này được mã hoá. Nhập mật khẩu để mở." }),
       input, err, btn);
     let tries = 0;

@@ -50,8 +50,8 @@ jobs:
         run: npm run dist
       - uses: actions/upload-artifact@v4
         with:
-          name: FPTChat-Windows
+          name: Luna-Windows
           path: |
-            desktop/dist/FPTChat-Windows-Setup.exe
-            desktop/dist/FPTChat-Windows-Portable.exe
+            desktop/dist/Luna-Windows-Setup.exe
+            desktop/dist/Luna-Windows-Portable.exe
           if-no-files-found: error

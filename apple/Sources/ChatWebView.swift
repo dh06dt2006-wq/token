@@ -113,13 +113,14 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
             if let v = body["lockOn"] as? Bool { Prefs.defaults.set(v, forKey: "lockOn") }
             if let v = body["haptics"] as? Bool { Prefs.defaults.set(v, forKey: "haptics") }
             if let v = body["allowedModels"] as? [String] { Prefs.defaults.set(v, forKey: "allowedModels") }
+            if let v = body["providersJSON"] as? String { Prefs.defaults.set(v, forKey: "providers") }
             reply(true, nil)
         case "haptic":
             haptic(body["kind"] as? String ?? "light")
             reply(true, nil)
         case "notify":
             Notifier.requestAuthorization()
-            Notifier.post(title: body["title"] as? String ?? "FPT Chat", body: body["body"] as? String ?? "")
+            Notifier.post(title: body["title"] as? String ?? "Luna", body: body["body"] as? String ?? "")
             reply(true, nil)
         case "print":
             printPage()

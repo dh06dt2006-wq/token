@@ -54,7 +54,7 @@ export function conversationHtml(conv, { thinking = false, files = true } = {}) 
 <title>${escapeHtml(conv.title || "Cuộc trò chuyện")}</title><style>${CSS}</style></head>
 <body><main><header><h1>${escapeHtml(conv.title || "Cuộc trò chuyện")}</h1><p>${escapeHtml(when)}</p></header>
 ${msgs}
-<footer>Xuất từ FPT Chat · ${escapeHtml(when)}</footer></main></body></html>`;
+<footer>Xuất từ Luna · ${escapeHtml(when)}</footer></main></body></html>`;
 }
 
 export function conversationText(conv) {

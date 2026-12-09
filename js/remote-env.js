@@ -1,4 +1,4 @@
-// Remote access client mode: this page was opened from the FPT Chat app on a computer
+// Remote access client mode: this page was opened from the Luna app on a computer
 // (http://<computer>:8765/?t=<token>), which serves the app, holds the data and the API key,
 // and runs file/MCP tools. The computer marks the page with <meta name="fptchat-remote">.
 export const REMOTE = !!document.querySelector('meta[name="fptchat-remote"]');

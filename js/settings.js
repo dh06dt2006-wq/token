@@ -71,10 +71,10 @@ export function openSettings() {
     testOut.textContent = "Đang kiểm tra…";
     try {
       const r = await apiFetch("/models");
-      testOut.textContent = r.ok ? `✅ Kết nối OK (HTTP ${r.status})` : `⚠️ HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`;
+      testOut.textContent = r.ok ? `✅ Kết nối OK (HTTP ${r.status})` : `⚠️ HTTP ${r.status}: ${(await r.text()).slice(0, 200)}` + (r.status === 401 || r.status === 403 ? " — API key sai hoặc hết hạn." : r.status === 404 ? " — sai Base URL (thường phải kết thúc bằng /v1)." : "");
       if (r.ok) { saveSettings(); loadModels(true); }
     } catch (e) {
-      testOut.textContent = "❌ " + e.message + (NATIVE ? " — kiểm tra mạng và Base URL." : " — có thể do CORS, hãy dùng proxy hoặc app iOS/macOS/Windows (xem README).");
+      testOut.textContent = "❌ " + e.message;
     }
   };
   const importInput = el("input", { type: "file", accept: "application/json,.json", hidden: true, onchange: (e) => importData(e.target.files[0]) });
@@ -92,7 +92,7 @@ export function openSettings() {
     el("small", { class: "muted", text: PLATFORM === "windows" ? "API key được mã hoá bằng Windows DPAPI, không nằm trong bộ nhớ web." : "API key được lưu trong Keychain của Apple, không nằm trong bộ nhớ web." }));
   const remoteSec = REMOTE && el("section", {},
     el("h3", { text: "Truy cập từ xa" }),
-    el("p", { class: "muted small", text: `Đang dùng FPT Chat của máy tính ${state.remoteHost || ""}: lịch sử, workspace, MCP và API key nằm trên máy tính. Để trống API key ở đây là được.` }),
+    el("p", { class: "muted small", text: `Đang dùng Luna của máy tính ${state.remoteHost || ""}: lịch sử, workspace, MCP và API key nằm trên máy tính. Để trống API key ở đây là được.` }),
     el("button", { class: "btn ghost", type: "button", text: "Ngắt ghép đôi thiết bị này", onclick: async () => {
       if (!confirm("Xoá mã truy cập trên thiết bị này? Muốn dùng lại phải quét mã QR và được máy tính cho phép.")) return;
       (await import("./remote-env.js")).forgetRemoteToken();
@@ -107,7 +107,10 @@ export function openSettings() {
       field("API Key", el("div", { class: "row" }, key, settings.apiKey && el("button", { type: "button", class: "btn ghost", text: "Đổi", onclick: () => { key.value = ""; key.focus(); } })),
         (settings.apiKey ? "Key đã lưu chỉ hiện phần đầu và cuối. Bấm Đổi để nhập key mới. " : "") + (NATIVE ? (PLATFORM === "windows" ? "Lưu mã hoá (Windows DPAPI) trên máy này." : "Lưu trong Keychain trên thiết bị này.") : "Chỉ lưu trên trình duyệt này, chỉ gửi tới API.")),
       field("Base URL", base, NATIVE ? null : "Nếu trình duyệt báo lỗi CORS, đổi sang URL của proxy (xem README)."),
-      el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Kiểm tra kết nối", onclick: test })), testOut),
+      el("div", { class: "row wrap" },
+        el("button", { type: "button", class: "btn ghost", text: "Kiểm tra kết nối", onclick: test }),
+        el("button", { type: "button", class: "btn ghost", text: `🌐 Nguồn AI khác (${(settings.providers || []).length})…`, onclick: async () => { read(); saveSettings(); (await import("./features/sources.js")).openSources(); } })),
+      testOut),
     el("section", {},
       el("h3", { text: "Trả lời" }),
       field("System prompt (áp dụng cho mọi cuộc trò chuyện)", system),

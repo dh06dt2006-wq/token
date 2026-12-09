@@ -480,3 +480,11 @@ button.tag.on { background: color-mix(in srgb, var(--accent) 16%, transparent); 
 .conv-tags { display: inline-flex; gap: 4px; margin-left: auto; flex: none; }
 #canvasPanel .art-head select { max-width: 190px; min-width: 0; }
 .canvas-ask .btn { flex: none; width: auto; padding-inline: 18px; }
+
+/* Multiple AI sources */
+.model-group { padding: 10px 12px 4px; font: 600 11px var(--sans); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.model-group:first-child { padding-top: 2px; }
+.source-list .list-row { flex-wrap: wrap; }
+.source-list .list-row .grow { flex: 1; min-width: 160px; overflow-wrap: anywhere; }
+.list-row.off { opacity: .55; }
+.source-list .err { background: none; border: 0; padding: 2px 0 0; font-size: 12.5px; }

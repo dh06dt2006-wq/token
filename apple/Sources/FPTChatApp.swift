@@ -80,7 +80,7 @@ struct FPTChatApp: App {
         #endif
 
         #if os(macOS)
-        MenuBarExtra("FPT Chat", systemImage: "sparkles") {
+        MenuBarExtra("Luna", systemImage: "sparkles") {
             MenuBarContent()
         }
         #endif

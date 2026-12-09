@@ -111,16 +111,47 @@ final class TaskRunner {
         scheduleRefresh()
     }
 
+    /// Which source a model key belongs to: "p_xxxx:model" is an extra source, anything else the main one.
+    private func route(_ model: String) -> (base: String, key: String?, kind: String, model: String) {
+        if let r = model.range(of: "^p_[a-z0-9]+:", options: .regularExpression) {
+            let pid = String(model[model.startIndex..<model.index(before: r.upperBound)])
+            let providers = Prefs.defaults.string(forKey: "providers")
+                .flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [[String: Any]] } ?? []
+            if let p = providers.first(where: { $0["id"] as? String == pid }), let base = p["baseUrl"] as? String {
+                let keys = Keychain.get("providerKeys")
+                    .flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: String] } ?? [:]
+                return (base, keys[pid], (p["kind"] as? String) ?? "openai", String(model[r.upperBound...]))
+            }
+        }
+        let base = Prefs.baseURL
+        return (base, Keychain.get("apiKey"), base.contains("anthropic.com") ? "anthropic" : "openai", model)
+    }
+
     private func complete(_ task: NativeTask) async -> (String, String?) {
-        guard let key = Keychain.get("apiKey"), !key.isEmpty else { return ("", "Chưa có API key") }
         let allowed = Prefs.defaults.stringArray(forKey: "allowedModels") ?? []
         if !allowed.isEmpty && !allowed.contains(task.model) { return ("", "Model “\(task.model)” không nằm trong danh sách được phép") }
-        guard let url = URL(string: Prefs.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/chat/completions") else { return ("", "Base URL không hợp lệ") }
+        let src = route(task.model)
+        let local = src.base.hasPrefix("http://localhost") || src.base.hasPrefix("http://127.0.0.1")
+        let key = src.key ?? ""
+        if key.isEmpty && !local { return ("", "Chưa có API key") }
+        let anthropic = src.kind == "anthropic"
+        let base = src.base.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let url = URL(string: base + (anthropic ? "/messages" : "/chat/completions")) else { return ("", "Base URL không hợp lệ") }
         var req = URLRequest(url: url, timeoutInterval: 120)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-        let body: [String: Any] = ["model": task.model, "messages": task.messages, "stream": false]
+        let body: [String: Any]
+        if anthropic {
+            req.setValue(key, forHTTPHeaderField: "x-api-key")
+            req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+            let system = task.messages.filter { $0["role"] == "system" }.compactMap { $0["content"] }.joined(separator: "\n\n")
+            var b: [String: Any] = ["model": src.model, "max_tokens": 16000, "messages": task.messages.filter { $0["role"] != "system" }]
+            if !system.isEmpty { b["system"] = system }
+            body = b
+        } else {
+            if !key.isEmpty { req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
+            body = ["model": src.model, "messages": task.messages, "stream": false]
+        }
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         do {
             let (data, response) = try await URLSession.shared.data(for: req)
@@ -129,6 +160,11 @@ final class TaskRunner {
             guard status == 200 else {
                 let msg = ((json?["error"] as? [String: Any])?["message"] as? String) ?? String(data: data, encoding: .utf8) ?? ""
                 return ("", "HTTP \(status): \(msg.prefix(300))")
+            }
+            if anthropic {
+                let blocks = json?["content"] as? [[String: Any]] ?? []
+                let text = blocks.filter { $0["type"] as? String == "text" }.compactMap { $0["text"] as? String }.joined()
+                return (text, nil)
             }
             let choice = (json?["choices"] as? [[String: Any]])?.first
             let text = (choice?["message"] as? [String: Any])?["content"] as? String ?? ""
@@ -161,7 +197,7 @@ final class TaskRunner {
             for (task, time) in upcoming {
                 let content = UNMutableNotificationContent()
                 content.title = "⏰ " + task.name
-                content.body = "Đến giờ chạy tác vụ — chạm để mở FPT Chat và xem kết quả."
+                content.body = "Đến giờ chạy tác vụ — chạm để mở Luna và xem kết quả."
                 content.sound = .default
                 let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, (time - now) / 1000), repeats: false)
                 center.add(UNNotificationRequest(identifier: self.reminderID(task.id, time), content: content, trigger: trigger))

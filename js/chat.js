@@ -18,6 +18,7 @@ import { openTaskEditor } from "./features/scheduler.js";
 import { openModelSheet, updateModelLabels, visibleModels } from "./models.js";
 import { findWorkspace } from "./features/workspace.js";
 import { REMOTE } from "./remote-env.js";
+import { modelLabel } from "./providers.js";
 
 const els = new Map(); // node id -> message element (for streaming repaints)
 const emit = (name) => document.dispatchEvent(new Event(name));
@@ -163,7 +164,7 @@ function messageEl(conv, n, isLast) {
 }
 
 function metaText(n) {
-  const parts = [n.model];
+  const parts = [modelLabel(n.model)];
   const tokens = n.usage?.completion_tokens || (n.content ? estimateTokens(n.content + (n.reasoning || "")) : 0);
   if (tokens) parts.push(fmtNum(tokens) + " tokens");
   if (n.ms && tokens) {
@@ -340,7 +341,7 @@ export async function runAssistant(conv, userNode, models = [settings.model], { 
       await runner({ messages, model: n.model, node: n, signal: controller.signal, onUpdate: () => schedulePaint(n), conv });
     } catch (e) {
       if (e.name === "AbortError") n.stopped = true;
-      else n.error = e instanceof TypeError ? `Không kết nối được tới API (${e.message}). Kiểm tra mạng, Base URL, hoặc lỗi CORS (xem README).` : e.message;
+      else n.error = e.message;
     }
   }));
   nodes.forEach(cancelPaint);
@@ -420,8 +421,8 @@ export async function send(textArg, { research = state.researchOn } = {}) {
   if (rc) { text = (rc[1] || "").trim(); research = true; if (!text) { toast("Gõ: /nghiencuu <câu hỏi cần nghiên cứu>"); return; } }
   if (!text && !state.pendingImages.length && !state.pendingFiles.length) return;
   if (state.controller) return;
-  if (!settings.apiKey && !REMOTE) {
-    toast("Hãy nhập API key trước");
+  if (!REMOTE && !(await import("./models.js")).anySourceReady()) {
+    toast("Hãy thêm nguồn AI và API key trước");
     (await import("./settings.js")).openSettings();
     return;
   }

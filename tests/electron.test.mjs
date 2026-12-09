@@ -24,6 +24,7 @@ function startMockApi() {
     req.on("end", async () => {
       const body = Buffer.concat(chunks);
       seen.push({ path: req.url, auth: req.headers.authorization, type: req.headers["content-type"] || "", body: body.toString("utf8") });
+      req.url = req.url.replace(/^\/alt\//, "/"); // "/alt/v1" plays a second AI source
       if (req.url === "/v1/models") return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ data: [{ id: "model-a" }] }));
       if (req.url === "/v1/audio/transcriptions") {
         const ok = /name="file"/.test(body.toString("latin1")) && /name="model"/.test(body.toString("latin1"));
@@ -331,6 +332,26 @@ test("security: remote access pairing, tokens, lockout, MCP and file limits", as
   const hint = (await (await req("/__remote__/db", { token })).json()).hint;
   assert.deepEqual(hint.allowedModels, ["model-a"]);
   await page.evaluate(async () => { const { settings, saveSettings } = await import("/js/state.js"); settings.allowedModels = []; saveSettings(); });
+
+  // Extra AI sources: the computer adds that source's own key; phones never see it.
+  const alt = apiUrl.replace(/\/v1$/, "/alt/v1");
+  await page.evaluate(async (baseUrl) => {
+    const { settings, saveSettings } = await import("/js/state.js");
+    settings.providers = [{ id: "p_alt1", name: "Alt", preset: "custom", baseUrl, kind: "openai", enabled: true }];
+    settings.providerKeys = { p_alt1: "sk-alt-SECRET" };
+    settings.allowedModels = ["model-a", "p_alt1:other"];
+    saveSettings();
+  }, alt);
+  await new Promise((r) => setTimeout(r, 300));
+  const altChat = (model) => req("/__remote__/proxy?u=" + encodeURIComponent(alt + "/chat/completions"), { method: "POST", token, body: { model, stream: false, messages: [{ role: "user", content: "x" }] } });
+  assert.equal((await altChat("other")).status, 200);
+  assert.equal(seen.filter((r) => r.path === "/alt/v1/chat/completions").at(-1).auth, "Bearer sk-alt-SECRET");
+  assert.equal((await altChat("model-a")).status, 403, "allowed list is per source: model-a is only allowed on the main source");
+  const snap = await (await req("/__remote__/db", { token })).text();
+  assert.doesNotMatch(snap, /sk-alt-SECRET/);
+  assert.deepEqual(JSON.parse(snap).hint.providers.map((p) => p.id), ["p_alt1"]);
+  assert.equal(seen.filter((r) => r.path === "/v1/chat/completions").at(-1).auth, "Bearer sk-win", "main source keeps its own key");
+  await page.evaluate(async () => { const { settings, saveSettings } = await import("/js/state.js"); settings.providers = []; settings.providerKeys = {}; settings.allowedModels = []; saveSettings(); });
 
   // Revoking a device cuts it off.
   const dev = (await status()).devices.find((d) => d.name === "Test phone");

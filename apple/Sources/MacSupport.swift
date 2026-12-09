@@ -92,7 +92,7 @@ struct MenuBarContent: View {
             MacSupport.quickAsk()
         }
         .keyboardShortcut(.space, modifiers: .option)
-        Button("Mở FPT Chat") {
+        Button("Mở Luna") {
             MacSupport.openWindow = openWindow
             MacSupport.showMain()
         }
@@ -102,7 +102,7 @@ struct MenuBarContent: View {
             Bridge.shared.emit("openSettings")
         }
         Divider()
-        Button("Thoát FPT Chat") { NSApp.terminate(nil) }
+        Button("Thoát Luna") { NSApp.terminate(nil) }
             .keyboardShortcut("q")
     }
 }

@@ -1,15 +1,16 @@
 // Model picker (+ "compare with" second model).
 import { settings, state, saveSettings } from "./state.js";
 import { REMOTE } from "./remote-env.js";
-import { refreshModels } from "./api.js";
+import { refreshModels, needsKey } from "./api.js";
+import { sources, modelLabel, resolveModel } from "./providers.js";
 import { put } from "./store.js";
 import { $, el, openSheet, toast } from "./ui.js";
 import { filterAllowed, restricted, isAllowed, enforceCurrentModel, allowedList } from "./features/policy.js";
 
 export function updateModelLabels() {
-  $("#modelName").textContent = settings.model || "Chọn model";
+  $("#modelName").textContent = modelLabel(settings.model) || "Chọn model";
   const cmp = settings.compareModel && settings.compareModel !== settings.model;
-  $("#modelChip").textContent = cmp ? `${settings.model} ⇄ ${settings.compareModel}` : settings.model || "";
+  $("#modelChip").textContent = cmp ? `${modelLabel(settings.model)} ⇄ ${modelLabel(settings.compareModel)}` : modelLabel(settings.model);
   $("#modelChip").classList.toggle("compare", !!cmp);
   const dl = $("#modelDatalist");
   dl.innerHTML = "";
@@ -21,8 +22,11 @@ export function visibleModels() {
   return restricted() ? [...new Set([...filterAllowed(state.models), ...allowedList()])] : state.models;
 }
 
+/** True if some source can be asked for its models (has a key, or needs none). */
+export const anySourceReady = () => REMOTE || sources().some((s) => s.key || (!s.main && !needsKey(s)));
+
 export async function loadModels(showToast) {
-  if (!settings.apiKey && !REMOTE) return;
+  if (!anySourceReady()) return;
   try {
     const list = await refreshModels();
     if (!settings.model && list.length) {
@@ -31,7 +35,8 @@ export async function loadModels(showToast) {
     }
     enforceCurrentModel();
     updateModelLabels();
-    if (showToast) toast(`Đã tải ${list.length} model`);
+    const failed = Object.keys(state.modelErrors || {}).length;
+    if (showToast) toast(`Đã tải ${list.length} model` + (failed ? ` · ${failed} nguồn lỗi (xem Cài đặt → Nguồn AI)` : ""), failed ? 4000 : 2600);
   } catch (e) {
     if (showToast) toast("Không tải được danh sách model: " + e.message, 4000);
   }
@@ -57,9 +62,18 @@ export function openModelSheet(mode = "main") {
   const render = () => {
     const q = filter.value.toLowerCase();
     list.innerHTML = "";
-    const items = visibleModels().filter((m) => m.toLowerCase().includes(q));
-    if (!items.length) list.append(el("p", { class: "muted", text: visibleModels().length ? "Không có model khớp." : "Chưa có danh sách model. Nhập API key trong Cài đặt rồi bấm “Tải lại”, hoặc gõ tên model bên dưới." }));
-    for (const m of items) list.append(el("button", { class: "model-opt" + (m === current ? " sel" : ""), text: m, onclick: () => choose(m) }));
+    const items = visibleModels().filter((m) => modelLabel(m).toLowerCase().includes(q));
+    if (!items.length) list.append(el("p", { class: "muted", text: visibleModels().length ? "Không có model khớp." : "Chưa có danh sách model. Thêm nguồn AI và API key trong Cài đặt rồi bấm “Tải lại”, hoặc gõ tên model bên dưới." }));
+    const groups = new Map();
+    for (const m of items) {
+      const { source, model } = resolveModel(m);
+      if (!groups.has(source.id)) groups.set(source.id, { name: source.name, list: [] });
+      groups.get(source.id).list.push([m, model]);
+    }
+    for (const g of groups.values()) {
+      if (groups.size > 1) list.append(el("div", { class: "model-group", text: g.name }));
+      for (const [m, model] of g.list) list.append(el("button", { class: "model-opt" + (m === current ? " sel" : ""), text: model, title: modelLabel(m), onclick: () => choose(m) }));
+    }
   };
   filter.oninput = render;
   render();

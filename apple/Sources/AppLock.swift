@@ -20,7 +20,7 @@ final class AppLock: ObservableObject {
             return
         }
         authenticating = true
-        ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Mở khoá FPT Chat") { ok, _ in
+        ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Mở khoá Luna") { ok, _ in
             DispatchQueue.main.async {
                 self.authenticating = false
                 if ok { self.locked = false }
@@ -39,7 +39,7 @@ struct LockView: View {
                 Image(systemName: "lock.fill")
                     .font(.system(size: 44))
                     .foregroundColor(Color(red: 0.85, green: 0.47, blue: 0.34))
-                Text("FPT Chat đã khoá").font(.title2.weight(.semibold))
+                Text("Luna đã khoá").font(.title2.weight(.semibold))
                 Button("Mở khoá") { lock.unlock() }
                     .buttonStyle(.borderedProminent)
                     .tint(Color(red: 0.85, green: 0.47, blue: 0.34))

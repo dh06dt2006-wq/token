@@ -506,7 +506,10 @@ test("voice conversation: listens, sends, reads the answer aloud, listens again"
   assert.equal(await page.locator(".vc-overlay").count(), 0);
   assert.equal(await page.locator(".msg.user").count(), 1, "the voice turn stays in the conversation");
   await sendMessage(page, "Tiếp");
-  assert.doesNotMatch(log.filter((b) => b.stream).at(-1).messages[0].content, /trò chuyện bằng giọng nói/);
+  await page.waitForFunction(() => document.querySelectorAll(".msg.assistant .content").length === 2 && !document.querySelector("#sendBtn").classList.contains("stop"));
+  const after = log.filter((b) => b.stream).at(-1);
+  assert.equal(after.messages.at(-1).content, "Tiếp");
+  assert.doesNotMatch(after.messages[0].content, /trò chuyện bằng giọng nói/);
 }));
 
 test("share: self-contained HTML without scripts; thinking only when asked", () => withApp({}, async ({ page }) => {
@@ -592,4 +595,80 @@ test("tags: label conversations, filter by chip and by #tag search", () => withA
   assert.equal(await page.locator("#sbBody .conv").count(), 1);
   await page.fill("#search", "#không-có");
   await page.waitForSelector("text=Không tìm thấy.");
+}));
+
+test("sources: add an OpenAI-compatible source and Claude, models grouped, chats routed with the right keys", () => withApp({}, async ({ page, log }) => {
+  await page.click("#openSettings");
+  await page.click("text=🌐 Nguồn AI khác (0)…");
+  const addSource = async (preset, baseUrl, key) => {
+    await page.click("button:has-text('+ Thêm nguồn')");
+    const form = page.locator("dialog:has(h2:text-is('Thêm nguồn AI'))");
+    await form.locator("select").selectOption(preset);
+    if (baseUrl) await form.locator("input[type=url]").fill(baseUrl);
+    await form.locator("input[placeholder='API key']").fill(key);
+    await form.locator("button:has-text('Kiểm tra')").click();
+    await form.locator("text=✅ Kết nối được").waitFor();
+    await form.locator("button:has-text('Thêm nguồn')").click();
+  };
+  await addSource("custom", "https://llm.example.test/v1", "sk-two");
+  await addSource("anthropic", "", "sk-ant");
+  await page.waitForFunction(() => document.querySelectorAll(".source-list .list-row").length === 3);
+  await page.waitForFunction(async () => (await import("/js/state.js")).state.models.some((m) => m.endsWith(":claude-test-1")));
+  const st = await page.evaluate(async () => { const { settings, state } = await import("/js/state.js"); return { providers: settings.providers, keys: settings.providerKeys, models: state.models }; });
+  assert.equal(st.providers.length, 2);
+  assert.deepEqual(st.providers.map((p) => p.kind), ["openai", "anthropic"]);
+  const [two, claude] = st.providers;
+  assert.equal(st.keys[two.id], "sk-two");
+  assert.ok(st.models.includes(`${two.id}:other-2`), "'models/' prefix stripped, source-prefixed key");
+  assert.ok(st.models.includes(`${claude.id}:claude-test-1`));
+  assert.ok(st.models.includes("model-a"), "main source still listed");
+  assert.equal(log.find((x) => x.claude === "models").key, "sk-ant");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+
+  // model sheet: grouped by source
+  await page.click("#modelBtn");
+  const groups = await page.locator(".model-group").allTextContents();
+  assert.deepEqual(groups, ["FPT AI Marketplace", "llm.example.test", "Anthropic Claude"]);
+  await page.click(".model-opt:text-is('other-2')");
+  await sendMessage(page, "Chào nguồn hai");
+  const chat2 = log.find((x) => x.second === "chat");
+  assert.equal(chat2.auth, "Bearer sk-two");
+  assert.equal(chat2.body.model, "other-2", "the source prefix is not sent to the API");
+  assert.match(await page.locator(".msg.assistant .content").last().innerText(), /Nguồn hai trả lời \(other-2\)/);
+  assert.match(await page.locator(".msg.assistant .meta").last().innerText(), /other-2 · llm\.example\.test/);
+
+  // Claude: Messages API, tool use round trip
+  await page.click("#newChat");
+  await page.click("#modelBtn");
+  await page.click(".model-opt:text-is('claude-test-1')");
+  await sendMessage(page, "CALC 6*7");
+  await page.waitForFunction(() => /Kết quả Claude/.test(document.querySelector(".msg.assistant:last-child .content")?.innerText || ""), null, { timeout: 10000 });
+  const calls = log.filter((x) => x.claude === "messages" && x.body.stream);
+  assert.ok(calls.length >= 2, "tool_use then a follow-up turn");
+  const first = calls[0];
+  assert.equal(first.key, "sk-ant");
+  assert.equal(first.version, "2023-06-01");
+  assert.equal(first.body.model, "claude-test-1");
+  assert.equal(typeof first.body.system, "string", "system prompt moved to the system field");
+  assert.ok(first.body.messages.every((m) => m.role !== "system"));
+  assert.ok(first.body.max_tokens > 0);
+  const follow = calls.at(-1).body.messages;
+  const asst = follow.find((m) => m.role === "assistant");
+  assert.ok(asst.content.some((b) => b.type === "tool_use" && b.name === "calculator" && b.input.expression === "6*7"));
+  const res = follow.at(-1);
+  assert.equal(res.role, "user");
+  assert.ok(res.content.some((b) => b.type === "tool_result" && b.tool_use_id === "toolu_1"));
+  assert.match(await page.locator(".msg.assistant .content").last().innerText(), /42/);
+}));
+
+test("network failure: a clear message instead of a bare 'Load failed'", () => withApp({ settings: { baseUrl: "https://down.example.test/v1", model: "x" } }, async ({ page }) => {
+  await page.fill("#input", "Xin chào");
+  await page.click("#sendBtn");
+  const err = page.locator(".msg.assistant .err");
+  await err.waitFor();
+  const t = await err.innerText();
+  assert.match(t, /Trình duyệt không gọi được down\.example\.test/);
+  assert.match(t, /CORS/);
+  assert.match(t, /app Luna/);
 }));

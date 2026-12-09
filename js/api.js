@@ -1,5 +1,8 @@
-// OpenAI-compatible API client (FPT AI Marketplace: https://token-api.fpt.ai/v1).
+// API client for every AI source: OpenAI-compatible /chat/completions, and Claude's Messages API
+// (anthropic.js). Which source a model belongs to is decided by providers.js.
 import { settings, state, DEFAULT_BASE } from "./state.js";
+import { sources, resolveModel, endpoint, modelKey } from "./providers.js";
+import { toAnthropic, fromAnthropic, readAnthropicStream } from "./anthropic.js";
 import { NATIVE, PLATFORM, native } from "./native.js";
 import { REMOTE, rfetch, remoteInfo } from "./remote-env.js";
 import { assertAllowed, isAllowedAux, PolicyError } from "./features/policy.js";
@@ -27,9 +30,35 @@ export async function proxyFetch(url, opts = {}) {
   return fetch(q, rest);
 }
 
+/** A network failure (no HTTP answer at all), explained for the platform it happened on. */
+export class NetworkError extends Error {}
+
+function explain(e, source) {
+  if (e?.name === "AbortError" || !(e instanceof TypeError)) return e;
+  let h = source.baseUrl;
+  try { h = new URL(source.baseUrl).host; } catch {}
+  const why = e.message || "Load failed";
+  let msg;
+  if (REMOTE) msg = `Mất kết nối tới máy tính (${why}). Kiểm tra máy tính còn bật Luna và Truy cập từ xa, và hai máy cùng mạng.`;
+  else if (NATIVE) msg = `Không kết nối được tới ${source.name} (${h}): ${why}. Kiểm tra mạng của thiết bị và địa chỉ API trong Cài đặt → Nguồn AI.`;
+  else if (location.protocol === "https:" && /^http:/.test(source.baseUrl) && !/^http:\/\/(localhost|127\.0\.0\.1)/.test(source.baseUrl)) msg = `Trang https không được gọi địa chỉ http (${h}). Dùng địa chỉ https hoặc app Luna.`;
+  else msg = `Trình duyệt không gọi được ${source.name} (${h}): ${why}. Thường là do nguồn này không cho gọi trực tiếp từ trình duyệt (CORS) hoặc mất mạng. Cách khắc phục: dùng app Luna cho iOS/macOS/Windows (không bị CORS), hoặc đặt proxy làm Base URL (README → Lỗi "Load failed").` + (/localhost|127\.0\.0\.1/.test(source.baseUrl) ? " Với Ollama, chạy nó với biến môi trường OLLAMA_ORIGINS=*." : "");
+  return new NetworkError(msg);
+}
+
+/** fetch() to a source, with its auth headers. */
+export async function sourceFetch(source, path, opts = {}) {
+  const { url, headers } = endpoint(source, path);
+  try {
+    return await proxyFetch(url, { ...opts, headers: { ...headers, ...(opts.headers || {}) } });
+  } catch (e) {
+    throw explain(e, source);
+  }
+}
+
+/** fetch() to the main source. */
 export function apiFetch(path, opts = {}) {
-  const headers = { Authorization: `Bearer ${settings.apiKey}`, ...(opts.headers || {}) };
-  return proxyFetch(apiUrl(path), { ...opts, headers });
+  return sourceFetch(sources()[0], path, opts);
 }
 
 export class ApiError extends Error {
@@ -50,10 +79,17 @@ async function ensureOk(res) {
   throw new ApiError(res.status, `Lỗi ${res.status}: ${String(detail).slice(0, 500)}`);
 }
 
-export async function listModels() {
-  const res = await ensureOk(await apiFetch("/models"));
-  const j = await res.json();
-  return (j.data || j.models || []).map((m) => (typeof m === "string" ? m : m.id)).filter(Boolean).sort();
+/** Model ids of one source (its preset list if the source does not list models). */
+export async function listModels(source = sources()[0]) {
+  try {
+    const res = await ensureOk(await sourceFetch(source, "/models"));
+    const j = await res.json();
+    const ids = (j.data || j.models || []).map((m) => (typeof m === "string" ? m : m.id || m.name)).filter(Boolean).map((id) => String(id).replace(/^models\//, ""));
+    return [...new Set(ids)].sort();
+  } catch (e) {
+    if (source.models?.length && !(e instanceof NetworkError)) return source.models;
+    throw e;
+  }
 }
 
 /**
@@ -64,13 +100,25 @@ export async function complete({ model, messages, tools, stream = true, signal, 
   // Last line of defence for the model list and the usage limit, whatever path got here.
   assertAllowed(model);
   checkQuota();
-  const body = { model, messages, stream, temperature: Number(temperature ?? settings.temperature) };
+  const { source, model: id } = resolveModel(model);
   const mt = maxTokens ?? settings.maxTokens;
+  const t0 = performance.now();
+  if (source.kind === "anthropic") {
+    const { body, headers } = toAnthropic({ model: id, messages, tools, stream, maxTokens: mt });
+    const res = await ensureOk(await sourceFetch(source, "/messages", { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body), signal }));
+    const sse = (res.headers.get("content-type") || "").includes("event-stream") && res.body;
+    const out = sse
+      ? await readAnthropicStream(res, { content: "", reasoning: "", toolCalls: [], finish: null, usage: null, firstTokenMs: null }, t0, onUpdate)
+      : fromAnthropic(await res.json(), t0);
+    if (!sse) onUpdate?.(out);
+    recordUsage(model, out.usage, { messages, content: out.content + out.reasoning });
+    return out;
+  }
+  const body = { model: id, messages, stream, temperature: Number(temperature ?? settings.temperature) };
   if (mt) body.max_tokens = Number(mt);
   if (tools?.length) body.tools = tools;
-  const t0 = performance.now();
   const res = await ensureOk(
-    await apiFetch("/chat/completions", {
+    await sourceFetch(source, "/chat/completions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -140,11 +188,12 @@ export async function complete({ model, messages, tools, stream = true, signal, 
 /** Image generation (only if an image model is configured). Returns a data: or https: URL. */
 export async function generateImage(prompt, signal) {
   if (!isAllowedAux(settings.imageModel)) throw new PolicyError(`Model ảnh “${settings.imageModel}” không nằm trong danh sách được phép.`);
+  const { source, model: id } = resolveModel(settings.imageModel);
   const res = await ensureOk(
-    await apiFetch("/images/generations", {
+    await sourceFetch(source, "/images/generations", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: settings.imageModel, prompt, n: 1, size: "1024x1024", response_format: "b64_json" }),
+      body: JSON.stringify({ model: id, prompt, n: 1, size: "1024x1024", response_format: "b64_json" }),
       signal,
     })
   );
@@ -167,20 +216,36 @@ export async function transcribe(blob) {
   if (!isAllowedAux(settings.sttModel)) throw new PolicyError(`Model giọng nói “${settings.sttModel}” không nằm trong danh sách được phép.`);
   const fd = new FormData();
   fd.append("file", blob, "speech.webm");
-  fd.append("model", settings.sttModel);
+  const { source, model: id } = resolveModel(settings.sttModel);
+  fd.append("model", id);
   fd.append("language", (settings.voiceLang || "vi-VN").slice(0, 2));
-  const res = await ensureOk(await proxyFetch(apiUrl("/audio/transcriptions"), { method: "POST", headers: { Authorization: `Bearer ${settings.apiKey}` }, body: fd }));
+  const res = await ensureOk(await sourceFetch(source, "/audio/transcriptions", { method: "POST", body: fd }));
   return (await res.json()).text || "";
 }
 
+/**
+ * Model keys from every source (main source first). Sources that fail are reported in
+ * state.modelErrors; this throws only when all of them fail.
+ */
 export async function refreshModels() {
-  const list = await listModels();
-  if (list.length) {
-    state.models = list;
-    localStorage.setItem("fptchat.models", JSON.stringify(list));
+  const list = sources().filter((s) => s.main ? (s.key || REMOTE) : (s.key || !needsKey(s)));
+  const results = await Promise.allSettled(list.map((s) => listModels(s)));
+  const keys = [];
+  state.modelErrors = {};
+  results.forEach((r, i) => {
+    if (r.status === "fulfilled") keys.push(...r.value.map((m) => modelKey(list[i], m)));
+    else state.modelErrors[list[i].id] = r.reason?.message || String(r.reason);
+  });
+  if (!keys.length && results.some((r) => r.status === "rejected")) throw results.find((r) => r.status === "rejected").reason;
+  if (keys.length) {
+    state.models = keys;
+    localStorage.setItem("fptchat.models", JSON.stringify(keys));
   }
-  return list;
+  return keys;
 }
+
+/** Local servers (Ollama, LM Studio) need no key. */
+export const needsKey = (s) => !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(s.baseUrl + "/");
 
 const blobToDataUrl = (blob) => new Promise((resolve, reject) => {
   const fr = new FileReader();

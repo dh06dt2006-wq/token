@@ -1,9 +1,9 @@
 {
-  "name": "fptchat-desktop",
-  "productName": "FPT Chat",
+  "name": "luna-desktop",
+  "productName": "Luna",
   "version": "1.0.0",
-  "description": "FPT Chat cho Windows",
-  "author": "FPT Chat",
+  "description": "Luna cho Windows",
+  "author": "Luna",
   "private": true,
   "main": "main.js",
   "scripts": {
@@ -17,7 +17,7 @@
   },
   "build": {
     "appId": "com.local.fptchat",
-    "productName": "FPT Chat",
+    "productName": "Luna",
     "directories": {
       "output": "dist",
       "buildResources": "assets"
@@ -30,6 +30,7 @@
       "preload.js",
       "store.js",
       "tasks.js",
+      "sources.js",
       "package.json"
     ],
     "extraResources": [
@@ -40,7 +41,7 @@
     ],
     "protocols": [
       {
-        "name": "FPT Chat",
+        "name": "Luna",
         "schemes": [
           "fptchat-app"
         ]
@@ -69,11 +70,11 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "FPT Chat",
-      "artifactName": "FPTChat-Windows-Setup.${ext}"
+      "shortcutName": "Luna",
+      "artifactName": "Luna-Windows-Setup.${ext}"
     },
     "portable": {
-      "artifactName": "FPTChat-Windows-Portable.${ext}"
+      "artifactName": "Luna-Windows-Portable.${ext}"
     },
     "electronFuses": {
       "runAsNode": false,

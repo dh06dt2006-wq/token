@@ -1,9 +1,9 @@
 import AppIntents
 
-/// Siri / Shortcuts / Spotlight: "Hỏi FPT Chat".
+/// Siri / Shortcuts / Spotlight: "Hỏi Luna".
 struct AskFPTChatIntent: AppIntent {
-    static var title: LocalizedStringResource = "Hỏi FPT Chat"
-    static var description = IntentDescription("Mở FPT Chat và gửi câu hỏi của bạn.")
+    static var title: LocalizedStringResource = "Hỏi Luna"
+    static var description = IntentDescription("Mở Luna và gửi câu hỏi của bạn.")
     static var openAppWhenRun: Bool = true
 
     @Parameter(title: "Câu hỏi", requestValueDialog: "Bạn muốn hỏi gì?")
@@ -18,7 +18,7 @@ struct AskFPTChatIntent: AppIntent {
 
 struct NewChatIntent: AppIntent {
     static var title: LocalizedStringResource = "Cuộc trò chuyện mới"
-    static var description = IntentDescription("Mở FPT Chat với một cuộc trò chuyện mới.")
+    static var description = IntentDescription("Mở Luna với một cuộc trò chuyện mới.")
     static var openAppWhenRun: Bool = true
 
     func perform() async throws -> some IntentResult {

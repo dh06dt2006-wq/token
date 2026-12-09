@@ -29,7 +29,7 @@ let mirroring = false;
 function startMirroring() {
   if (mirroring) return;
   mirroring = true;
-  native("remoteSnapshot", { data: { ...snapshot(), hint: { baseUrl: settings.baseUrl, model: settings.model, allowedModels: settings.allowedModels || [], allowedStrict: !!settings.allowedStrict } } }).catch(() => {});
+  native("remoteSnapshot", { data: { ...snapshot(), hint: { baseUrl: settings.baseUrl, model: settings.model, allowedModels: settings.allowedModels || [], allowedStrict: !!settings.allowedStrict, providers: (settings.providers || []).filter((x) => x.enabled !== false).map(({ id, name, baseUrl, kind }) => ({ id, name, baseUrl, kind })) } } }).catch(() => {});
   onStoreChange((c) => {
     if (c.op === "kv" && c.key === "workspaces") c = { ...c, val: (c.val || []).filter((w) => w.kind !== "handle") };
     native("remoteChange", { change: c }).catch(() => {});
@@ -104,7 +104,7 @@ export function openRemoteHost() {
     box.innerHTML = "";
     clearTimeout(timer);
     const port = el("input", { class: "field", type: "number", min: 1024, max: 65535, value: s.port || s.savedPort || 8765, style: "width:7em" });
-    box.append(el("p", { class: "muted small", text: "Cho điện thoại (hoặc máy khác) trong cùng mạng Wi-Fi dùng FPT Chat của máy này: chung lịch sử, dự án, tác vụ, workspace (đọc/ghi file trên máy này), máy chủ MCP và API key — key không rời khỏi máy tính." }));
+    box.append(el("p", { class: "muted small", text: "Cho điện thoại (hoặc máy khác) trong cùng mạng Wi-Fi dùng Luna của máy này: chung lịch sử, dự án, tác vụ, workspace (đọc/ghi file trên máy này), máy chủ MCP và API key — key không rời khỏi máy tính." }));
     if (!s.running) {
       box.append(el("div", { class: "row" }, el("span", { text: "Cổng" }), port,
         el("button", { class: "btn primary", type: "button", text: "Bật truy cập từ xa", onclick: async () => {
@@ -148,9 +148,9 @@ export function openRemoteConnect() {
   openSheet("Dùng máy tính từ điện thoại", el("div", { class: "stack" },
     el("p", { text: "Điện thoại không mở được thư mục trên máy tính trực tiếp. Hãy dùng Truy cập từ xa:" }),
     el("ol", {},
-      el("li", { text: "Trên máy tính, mở app FPT Chat cho Windows → Cài đặt → Truy cập từ xa → Bật." }),
+      el("li", { text: "Trên máy tính, mở app Luna cho Windows → Cài đặt → Truy cập từ xa → Bật." }),
       el("li", { text: "Quét mã QR hiện ra bằng camera điện thoại (cùng Wi-Fi)." }),
-      el("li", { text: "Trang mở ra chính là FPT Chat của máy tính: chọn workspace của máy tính để AI đọc/sửa file ở đó." })),
+      el("li", { text: "Trang mở ra chính là Luna của máy tính: chọn workspace của máy tính để AI đọc/sửa file ở đó." })),
     el("p", { class: "muted small", text: "Mẹo: trong Safari bấm Chia sẻ → Thêm vào MH chính để mở nhanh lần sau." })));
 }
 

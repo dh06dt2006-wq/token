@@ -1,4 +1,4 @@
-// FPT Chat for Windows: an Electron shell around the shared web app (../index.html, ../js, …).
+// Luna for Windows: an Electron shell around the shared web app (../index.html, ../js, …).
 // It mirrors the iOS/macOS shell (apple/): the page is served at fptchat://app/…, API calls go
 // through fptchat://app/__proxy__ (so CORS never matters), and the page talks to us through the
 // same bridge, window.webkit.messageHandlers.native.postMessage({action, …}), set up in preload.js.
@@ -20,12 +20,18 @@ const DEEP_LINK = "fptchat-app";
 const DEV = !app.isPackaged;
 const devEnv = (name) => (DEV ? process.env[name] : undefined);
 if (devEnv("FPTCHAT_USER_DATA")) app.setPath("userData", devEnv("FPTCHAT_USER_DATA"));
+else {
+  // The app used to be called "FPT Chat": keep using that data folder (chats, keys, tasks) if it exists.
+  const legacy = path.join(app.getPath("appData"), "FPT Chat");
+  if (fs.existsSync(legacy)) app.setPath("userData", legacy);
+}
 
 const store = require("./store");
 const tasks = require("./tasks");
 const fsops = require("./fsops");
 const mcp = require("./mcp");
 const remote = require("./remote");
+const sources = require("./sources");
 
 protocol.registerSchemesAsPrivileged([
   { scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
@@ -120,7 +126,8 @@ async function proxy(req, url) {
   if (!target) return text(400, "Only https:// API URLs are allowed");
   const headers = {};
   for (const [k, v] of req.headers) {
-    if (["authorization", "content-type", "accept", "mcp-session-id", "mcp-protocol-version", "last-event-id"].includes(k.toLowerCase())) headers[k] = v;
+    if (["authorization", "content-type", "accept", "mcp-session-id", "mcp-protocol-version", "last-event-id",
+      "x-api-key", "anthropic-version", "anthropic-beta", "anthropic-dangerous-direct-browser-access"].includes(k.toLowerCase())) headers[k] = v;
   }
   let body;
   const bodyId = url.searchParams.get("b");
@@ -168,7 +175,7 @@ async function ask(title, detail, allowLabel = "Cho phép") {
   if (auto !== undefined) return auto === "1";
   if (win) showWindow();
   const { response } = await dialog.showMessageBox(win || undefined, {
-    type: "warning", title: "FPT Chat", message: title, detail,
+    type: "warning", title: "Luna", message: title, detail,
     buttons: ["Từ chối", allowLabel], defaultId: 0, cancelId: 0, noLink: true,
   });
   return response === 1;
@@ -220,12 +227,17 @@ async function handle(msg, sender) {
       store.setSecret(String(msg.name || ""), msg.value);
       return true;
     case "syncConfig":
-      store.setConfig({ baseUrl: msg.baseUrl, allowedModels: Array.isArray(msg.allowedModels) ? msg.allowedModels.map(String) : [] });
+      store.setConfig({
+        baseUrl: msg.baseUrl,
+        allowedModels: Array.isArray(msg.allowedModels) ? msg.allowedModels.map(String) : [],
+        providers: Array.isArray(msg.providers) ? msg.providers.filter((p) => p && typeof p.id === "string" && typeof p.baseUrl === "string")
+          .map((p) => ({ id: p.id, name: String(p.name || ""), baseUrl: p.baseUrl, kind: p.kind === "anthropic" ? "anthropic" : "openai", enabled: p.enabled !== false })) : undefined,
+      });
       return true;
     case "haptic":
       return true;
     case "notify":
-      notify(String(msg.title || "FPT Chat"), String(msg.body || ""));
+      notify(String(msg.title || "Luna"), String(msg.body || ""));
       return true;
     case "print":
       owner.webContents.print({}, () => {});
@@ -304,7 +316,9 @@ function startRemote(cfg) {
     port: cfg.port || 8765,
     getKey: () => store.getSecret("apiKey"),
     getBaseUrl: () => store.getConfig().baseUrl,
+    sourceForUrl: (href) => sources.forUrl(href, store.getConfig(), store.getSecret),
     allowedModels: () => store.getConfig().allowedModels || [],
+    providers: () => (store.getConfig().providers || []).filter((p) => p.enabled !== false).map(({ id, name, baseUrl, kind }) => ({ id, name, baseUrl, kind })),
     allowedRoots: () => store.getConfig().workspaces || [],
     fsRun: (ref, op, args) => fsops.run(ref, op, args),
     mcpSend: (server, message) => mcp.send(server, message),
@@ -312,7 +326,7 @@ function startRemote(cfg) {
     onChange: (c) => emit("remoteDb", c), // the page applies it to its database
     devices: () => remoteCfg().devices || [],
     saveDevices: (devices) => { store.setConfig({ remote: { ...remoteCfg(), devices } }); emit("remoteDevices"); },
-    approveDevice: ({ name, ip }) => ask(`Cho phép “${name}” (${ip}) dùng FPT Chat của máy này?`,
+    approveDevice: ({ name, ip }) => ask(`Cho phép “${name}” (${ip}) dùng Luna của máy này?`,
       "Thiết bị đó sẽ xem và sửa được lịch sử trò chuyện, dự án, tác vụ, đọc/ghi file trong các workspace và dùng API key của máy này (key không bị gửi sang thiết bị).\n\nChỉ cho phép nếu đó là thiết bị của bạn và bạn vừa quét mã QR. Có thể thu hồi bất cứ lúc nào trong Cài đặt → Truy cập từ xa."),
   });
 }
@@ -333,7 +347,7 @@ function createWindow({ hidden = false } = {}) {
     minWidth: 380,
     minHeight: 480,
     show: false,
-    title: "FPT Chat",
+    title: "Luna",
     icon: ICON,
     backgroundColor: "#262624",
     autoHideMenuBar: true,
@@ -390,9 +404,9 @@ function quickAsk() {
 function createTray() {
   const img = nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 });
   tray = new Tray(img);
-  tray.setToolTip("FPT Chat");
+  tray.setToolTip("Luna");
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: "Mở FPT Chat", click: showWindow },
+    { label: "Mở Luna", click: showWindow },
     { label: "Hỏi nhanh (Alt+Space)", click: quickAsk },
     { label: "Cài đặt…", click: () => { showWindow(); emit("openSettings"); } },
     { type: "separator" },
@@ -478,7 +492,7 @@ app.whenReady().then(() => {
   const rcfg = store.getConfig().remote;
   if (rcfg && rcfg.enabled) startRemote(rcfg).catch((e) => notify("Truy cập từ xa chưa bật được", e.message));
 
-  tasks.start({ notify, onResults: () => emit("taskResults"), getKey: () => store.getSecret("apiKey"), getBaseUrl: () => store.getConfig().baseUrl, allowedModels: () => store.getConfig().allowedModels || [] });
+  tasks.start({ notify, onResults: () => emit("taskResults"), resolve: (model) => sources.resolve(model, store.getConfig(), store.getSecret), allowedModels: () => store.getConfig().allowedModels || [] });
 
   const link = process.argv.find((a) => a.startsWith(DEEP_LINK + "://"));
   if (link) handleDeepLink(link);

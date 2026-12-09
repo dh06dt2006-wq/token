@@ -23,6 +23,7 @@
 //   GET  /__remote__/info      computer name
 //   POST /__remote__/pair      {code, name} → {token} once the computer's user allows it
 "use strict";
+const { authorize: authorizeSource } = require("./sources");
 const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
@@ -197,11 +198,15 @@ async function proxy(req, res, url) {
   const target = allowedTarget(url.searchParams.get("u") || "");
   if (!target) return send(res, 400, "Only https:// URLs are allowed");
   const headers = {};
-  for (const k of ["authorization", "content-type", "accept", "mcp-session-id", "mcp-protocol-version"]) if (req.headers[k]) headers[k] = req.headers[k];
-  // The phone has no API key: add this computer's key for calls to the configured API.
-  const key = opts.getKey();
+  for (const k of ["authorization", "content-type", "accept", "mcp-session-id", "mcp-protocol-version", "x-api-key", "anthropic-version", "anthropic-beta"]) if (req.headers[k]) headers[k] = req.headers[k];
+  // The phone has no API keys: add this computer's key for calls to one of its AI sources.
   const base = String(opts.getBaseUrl() || "").replace(/\/+$/, "");
-  if (key && base && target.href.startsWith(base + "/") && !/^Bearer\s+\S+/.test(headers.authorization || "")) headers.authorization = "Bearer " + key;
+  const source = opts.sourceForUrl ? opts.sourceForUrl(target.href) : null;
+  if (source) authorizeSource(headers, source);
+  else {
+    const key = opts.getKey();
+    if (key && base && target.href.startsWith(base + "/") && !/^Bearer\s+\S+/.test(headers.authorization || "")) headers.authorization = "Bearer " + key;
+  }
   // …and the MCP token, only for that MCP server's own address.
   if ((headers.authorization || "").includes(HIDDEN)) {
     const s = (mirror.kv.mcpServers || []).find((x) => x && x.url && x.token && target.href.startsWith(x.url));
@@ -211,9 +216,11 @@ async function proxy(req, res, url) {
   const body = req.method === "GET" || req.method === "HEAD" ? undefined : await readBody(req);
   // The computer's model list applies to phones too: a phone cannot ask for another model.
   const allowed = opts.allowedModels ? opts.allowedModels() : [];
-  if (allowed.length && base && target.href.startsWith(base + "/") && body && body.length) {
+  if (allowed.length && (source || (base && target.href.startsWith(base + "/"))) && body && body.length) {
     let model;
     try { model = JSON.parse(body.toString("utf8")).model; } catch {}
+    // Extra sources are listed by key ("p_x:model"), the request carries the bare model id.
+    if (model !== undefined && source && source.id !== "main") model = source.id + ":" + model;
     if (model !== undefined && !allowed.includes(model)) return send(res, 403, { error: { message: `Model “${model}” không nằm trong danh sách được phép trên máy tính.` } });
   }
   const ac = new AbortController();
@@ -276,6 +283,7 @@ async function handle(req, res) {
     if (route === "info") return send(res, 200, { host: os.hostname(), baseUrl: opts.getBaseUrl(), device: device.name });
     if (route === "db" && req.method === "GET") {
       const hint = { ...(mirror.hint || {}), allowedModels: opts.allowedModels ? opts.allowedModels() : [] };
+      if (opts.providers) hint.providers = opts.providers(); // live: sources added after mirroring started
       return send(res, 200, { ...mirror, hint, kv: hideSecrets(mirror.kv) });
     }
     if (route === "db" && req.method === "POST") {
@@ -308,7 +316,7 @@ async function handle(req, res) {
     if (route === "mcp") {
       const msg = JSON.parse((await readBody(req)).toString("utf8"));
       // A phone can never start a program here: only servers already approved on this computer.
-      if (!msg.server || !opts.mcpAllowed(msg.server)) return send(res, 403, { error: "Máy chủ MCP này chưa được cho phép trên máy tính. Mở FPT Chat trên máy tính và dùng nó một lần để duyệt." });
+      if (!msg.server || !opts.mcpAllowed(msg.server)) return send(res, 403, { error: "Máy chủ MCP này chưa được cho phép trên máy tính. Mở Luna trên máy tính và dùng nó một lần để duyệt." });
       return send(res, 200, await opts.mcpSend(msg.server, msg.message) ?? null);
     }
     send(res, 404, { error: "not found" });

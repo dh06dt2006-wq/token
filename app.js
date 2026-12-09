@@ -1,4 +1,4 @@
-// FPT Chat — boot. The app is plain ES modules (no build step); see js/.
+// Luna — boot. The app is plain ES modules (no build step); see js/.
 import { settings, state, loadSecrets } from "./js/state.js";
 import { initStore, findConv } from "./js/store.js";
 import { $, loadScript, loadCss, toast } from "./js/ui.js";

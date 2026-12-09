@@ -45,6 +45,41 @@ export async function mockApi(page, log = []) {
     log.push({ tavily: query });
     r.fulfill({ json: { results: [{ title: `Kết quả cho ${query}`, url: `https://example.com/${encodeURIComponent(query)}`, content: `Nội dung về ${query}.` }] } });
   });
+  // A second OpenAI-compatible source and Claude's Messages API (extra sources).
+  await page.route("**/llm.example.test/v1/models", (r) => { log.push({ second: "models", auth: r.request().headers().authorization }); r.fulfill({ json: { data: [{ id: "other-1" }, { id: "models/other-2" }] } }); });
+  await page.route("**/llm.example.test/v1/chat/completions", (r) => {
+    const body = JSON.parse(r.request().postData());
+    log.push({ second: "chat", auth: r.request().headers().authorization, body });
+    r.fulfill({ headers: { "content-type": "text/event-stream" }, body: sse(textChunks(`Nguồn hai trả lời (${body.model}).`)) });
+  });
+  await page.route("**/down.example.test/**", (r) => r.abort("failed"));
+  await page.route("**/api.anthropic.com/v1/models", (r) => { log.push({ claude: "models", key: r.request().headers()["x-api-key"] }); r.fulfill({ json: { data: [{ id: "claude-test-1", type: "model" }] } }); });
+  await page.route("**/api.anthropic.com/v1/messages", (r) => {
+    const h = r.request().headers();
+    const body = JSON.parse(r.request().postData());
+    log.push({ claude: "messages", key: h["x-api-key"], version: h["anthropic-version"], body });
+    const ev = (type, data) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
+    const last = body.messages.at(-1);
+    const text = typeof last.content === "string" ? last.content : last.content.map((b) => b.text || "").join("");
+    const done = (stop, out) => ev("message_delta", { delta: { stop_reason: stop }, usage: { output_tokens: out } }) + ev("message_stop", {});
+    if (!body.stream) return r.fulfill({ json: { content: [{ type: "text", text: "Tiêu đề Claude" }], stop_reason: "end_turn", usage: { input_tokens: 5, output_tokens: 3 } } });
+    let out = ev("message_start", { message: { usage: { input_tokens: 30 } } });
+    if (/CALC/.test(text) && !body.messages.some((m) => Array.isArray(m.content) && m.content.some((b) => b.type === "tool_result"))) {
+      out += ev("content_block_start", { index: 0, content_block: { type: "text", text: "" } }) + ev("content_block_delta", { index: 0, delta: { type: "text_delta", text: "Để tính. " } }) + ev("content_block_stop", { index: 0 })
+        + ev("content_block_start", { index: 1, content_block: { type: "tool_use", id: "toolu_1", name: "calculator", input: {} } })
+        + ev("content_block_delta", { index: 1, delta: { type: "input_json_delta", partial_json: '{"expression":' } })
+        + ev("content_block_delta", { index: 1, delta: { type: "input_json_delta", partial_json: '"6*7"}' } })
+        + ev("content_block_stop", { index: 1 }) + done("tool_use", 20);
+    } else {
+      const tr = body.messages.flatMap((m) => (Array.isArray(m.content) ? m.content : [])).find((b) => b.type === "tool_result");
+      const answer = tr ? `Kết quả Claude: ${typeof tr.content === "string" ? tr.content : JSON.stringify(tr.content)}` : `Claude trả lời (${body.model}).`;
+      out += ev("content_block_start", { index: 0, content_block: { type: "thinking", thinking: "" } }) + ev("content_block_delta", { index: 0, delta: { type: "thinking_delta", thinking: "ngẫm" } }) + ev("content_block_stop", { index: 0 })
+        + ev("content_block_start", { index: 1, content_block: { type: "text", text: "" } })
+        + answer.match(/[\s\S]{1,8}/g).map((t) => ev("content_block_delta", { index: 1, delta: { type: "text_delta", text: t } })).join("")
+        + ev("content_block_stop", { index: 1 }) + done("end_turn", 12);
+    }
+    r.fulfill({ headers: { "content-type": "text/event-stream" }, body: out });
+  });
   await page.route("**/token-api.fpt.ai/v1/models", (r) => r.fulfill({ json: { data: [{ id: "model-a" }, { id: "model-b" }, { id: "flux-image" }] } }));
   await page.route("**/token-api.fpt.ai/v1/images/generations", (r) => r.fulfill({ json: { data: [{ b64_json: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=" }] } }));
   await page.route("**/token-api.fpt.ai/v1/chat/completions", async (r) => {

@@ -1,12 +1,24 @@
-# FPT Chat 📱
+# Luna 📱
 
-Ứng dụng chat kiểu Claude cho điện thoại và máy tính (iOS, macOS, Windows, trình duyệt), dùng các model trên **FPT AI Marketplace**
-qua endpoint OpenAI-compatible `https://token-api.fpt.ai/v1/chat/completions`.
+Ứng dụng chat AI cho điện thoại và máy tính (iOS, macOS, Windows, trình duyệt), **kết nối nhiều nguồn AI cùng lúc**:
+FPT AI Marketplace, OpenAI, Claude (Anthropic), Gemini, OpenRouter, Groq, DeepSeek, Mistral, xAI, model chạy trên máy
+(Ollama, LM Studio) hoặc bất kỳ API chuẩn OpenAI nào. *(Trước đây app tên là "FPT Chat".)*
 
 Đây là một **PWA** (Progressive Web App): chỉ là HTML/CSS/JS tĩnh, không cần build,
 không cần App Store — mở bằng trình duyệt rồi "Thêm vào màn hình chính" là dùng như app thật.
 
 ## Tính năng
+
+**Nhiều nguồn AI** (Cài đặt → 🌐 Nguồn AI khác)
+- **Nguồn chính** là Base URL + API key ở mục Kết nối (mặc định FPT AI Marketplace `https://token-api.fpt.ai/v1`).
+- Bấm **+ Thêm nguồn** → chọn mẫu có sẵn (OpenAI, Claude, Gemini, OpenRouter, Groq, DeepSeek, Mistral, xAI, Ollama, LM Studio)
+  hoặc *Tuỳ chỉnh* → dán API key → **Kiểm tra** → **Thêm nguồn**. Có thể tắt tạm hoặc xoá từng nguồn.
+- Model của mọi nguồn hiện chung trong menu chọn model, **nhóm theo nguồn**; mỗi câu trả lời ghi rõ "model · nguồn".
+  So sánh 2 model, tạo lại với model khác, tác vụ định kỳ, truy cập từ xa và danh sách model được phép đều dùng được với mọi nguồn.
+- **Claude** dùng Messages API riêng của Anthropic (`/v1/messages`, streaming, công cụ, ảnh); các nguồn khác dùng chuẩn OpenAI
+  (`/chat/completions`, `/models`).
+- **Ollama / LM Studio** trên máy không cần key. Với Ollama trên trình duyệt cần cho phép CORS: `OLLAMA_ORIGINS=* ollama serve`.
+- API key lưu trong Keychain (iOS/macOS), kho bảo mật của Windows, hoặc trên trình duyệt (mã hoá nếu bật mật khẩu bảo vệ dữ liệu).
 
 **Trò chuyện**
 - Giao diện kiểu Claude (tông kem/cam, chữ serif, sáng/tối theo hệ thống), tối ưu cho điện thoại.
@@ -55,7 +67,7 @@ không cần App Store — mở bằng trình duyệt rồi "Thêm vào màn hì
 - Mỗi cuộc trò chuyện gắn với **một thư mục riêng**: dự án code, thư mục chứng từ kế toán… không lẫn vào nhau.
 - AI dùng các công cụ: xem cây thư mục, **tìm** trong nội dung file, **đọc** file (code, văn bản, PDF, Word, Excel), **sửa/ghi** file. Mỗi lần ghi đều hỏi bạn trước, trừ khi bạn bật "Cho AI ghi/sửa file mà không cần hỏi" cho thư mục đó.
 - Mỗi workspace có thể có hướng dẫn riêng, ví dụ "dự án React + TypeScript, chạy test bằng npm test".
-- Dùng được trên: app Windows, app macOS, app iPhone/iPad (chọn thư mục trong app Tệp; thư mục "FPT Chat" của app cũng hiện trong Tệp), Chrome/Edge trên máy tính. Safari / iPhone trên trình duyệt thì dùng **Truy cập từ xa** để làm việc với thư mục của máy tính.
+- Dùng được trên: app Windows, app macOS, app iPhone/iPad (chọn thư mục trong app Tệp; thư mục "Luna" của app cũng hiện trong Tệp), Chrome/Edge trên máy tính. Safari / iPhone trên trình duyệt thì dùng **Truy cập từ xa** để làm việc với thư mục của máy tính.
 
 **Kỹ năng & MCP** (nút ⭐ cạnh ô nhập, Cài đặt → Công cụ)
 - **Kỹ năng** bật theo từng cuộc trò chuyện. Mỗi kỹ năng thêm hướng dẫn chuyên môn và công cụ cho AI:
@@ -69,7 +81,7 @@ không cần App Store — mở bằng trình duyệt rồi "Thêm vào màn hì
 - File do AI tạo hiện thành thẻ để **tải về** (hoặc lưu thẳng vào workspace).
 
 **Truy cập từ xa — dùng máy tính từ điện thoại** (app Windows → Cài đặt → 📡 Truy cập từ xa)
-- Bật trên máy tính rồi **quét mã QR** bằng camera điện thoại (cùng Wi-Fi). Điện thoại mở đúng FPT Chat của máy tính, không cần cài gì và không cần nhập API key.
+- Bật trên máy tính rồi **quét mã QR** bằng camera điện thoại (cùng Wi-Fi). Điện thoại mở đúng Luna của máy tính, không cần cài gì và không cần nhập API key.
 - Dùng chung lịch sử chat, dự án, tác vụ, kỹ năng, máy chủ MCP. AI đọc/sửa được **file trong workspace của máy tính**. Thay đổi trên thiết bị này hiện ngay trên thiết bị kia.
 - API key **không rời khỏi máy tính**: máy tính gọi API thay cho điện thoại.
 - Muốn dùng khi ở ngoài: cài **Tailscale** trên cả hai máy, rồi dùng địa chỉ 100.x.x.x của máy tính.
@@ -87,7 +99,7 @@ không cần App Store — mở bằng trình duyệt rồi "Thêm vào màn hì
 - Gọi API trực tiếp từ Swift: **không bị CORS**, không cần proxy, đọc được mọi trang web.
 - API key lưu trong **Keychain**. Tuỳ chọn **khoá bằng Face ID / Touch ID**.
 - Nhập giọng nói bằng bộ nhận dạng của Apple, theo **ngôn ngữ chọn trong Cài đặt** (mặc định tiếng Việt, kể cả khi iPhone để tiếng Anh). Có rung phản hồi.
-- iPhone: **chia sẻ** văn bản / link / ảnh từ app khác vào FPT Chat (Share Extension); **Siri / Phím tắt**: "Hỏi FPT Chat".
+- iPhone: **chia sẻ** văn bản / link / ảnh từ app khác vào Luna (Share Extension); **Siri / Phím tắt**: "Hỏi Luna".
 - Mac: biểu tượng **thanh menu**, phím tắt toàn hệ thống **⌥Space** để hỏi nhanh, ⌘N, ⌘, ; mở cùng máy.
 - Link `fptchat-app://ask?q=...&send=1` để mở app với câu hỏi (dùng trong Phím tắt / Shortcuts).
 
@@ -96,7 +108,7 @@ không cần App Store — mở bằng trình duyệt rồi "Thêm vào màn hì
 python3 -m http.server 8000      # hoặc: npm start
 # mở http://localhost:8000
 ```
-Lần đầu mở, app sẽ hiện **Cài đặt** → dán API key của FPT AI Marketplace → **Lưu**.
+Lần đầu mở, app sẽ hiện **Cài đặt** → dán API key (mặc định FPT AI Marketplace) → **Lưu**. Thêm nguồn khác ở **🌐 Nguồn AI khác**.
 
 ## Đưa lên điện thoại
 App cần được host qua **HTTPS** (bắt buộc với PWA). Một vài cách miễn phí:
@@ -111,10 +123,23 @@ Sau khi có URL:
 - **iPhone (Safari):** mở URL → nút Chia sẻ → **Thêm vào MH chính**
 - **Android (Chrome):** mở URL → menu ⋮ → **Cài đặt ứng dụng / Thêm vào màn hình chính**
 
-## Nếu gặp lỗi CORS
-Trình duyệt chỉ gọi được API nếu server cho phép CORS. Nếu khi bấm *Kiểm tra kết nối* bạn thấy
-lỗi kiểu `Failed to fetch` / `Load failed`, hãy dùng proxy nhỏ trong `proxy/worker.js`:
+## Lỗi "Không kết nối được tới API (Load failed)"
+`Load failed` (Safari/iPhone/Mac) và `Failed to fetch` (Chrome/Edge) là lỗi chung của trình duyệt: request **không tới được
+máy chủ hoặc bị chặn trước khi có phản hồi**, nên trình duyệt không cho biết lý do. Luna giờ hiện thông báo cụ thể hơn
+theo từng trường hợp:
 
+| Bạn đang dùng | Nguyên nhân thường gặp | Cách xử lý |
+|---|---|---|
+| **Trình duyệt / PWA** | Máy chủ API không cho phép CORS (gọi thẳng từ trang web) | Dùng app Luna cho iOS/macOS/Windows (không bị CORS), hoặc proxy bên dưới |
+| Trình duyệt, trang `https://` | Base URL là `http://…` (không phải localhost) → bị chặn "mixed content" | Dùng địa chỉ `https://` |
+| **App iOS/macOS/Windows** | Mất mạng, sai Base URL, DNS, VPN/tường lửa chặn | Thông báo lỗi giờ ghi rõ tên máy chủ và lý do của hệ điều hành |
+| **Điện thoại truy cập từ xa** | Mất kết nối tới máy tính (máy ngủ, đổi Wi-Fi) | Mở lại app trên máy tính, quét lại mã QR |
+| Ollama trên trình duyệt | Ollama chặn CORS | `OLLAMA_ORIGINS=* ollama serve` |
+
+Nút **Kiểm tra kết nối** (Cài đặt) và **Kiểm tra** (từng nguồn) cũng giải thích lỗi 401/403 (sai key, key chưa được cấp quyền)
+và 404 (sai Base URL — thường thiếu `/v1`).
+
+### Proxy CORS cho FPT AI (chỉ cần khi dùng trình duyệt)
 1. Vào Cloudflare Dashboard → **Workers & Pages** → Create Worker
 2. Dán nội dung `proxy/worker.js` → Deploy
 3. Trong app, đặt **Base URL** = `https://<ten-worker>.<tai-khoan>.workers.dev/v1`
@@ -132,14 +157,14 @@ giao diện web ở trên vào WKWebView. Mọi lệnh gọi API đi qua lớp S
 
 ### Tải bản build sẵn (không cần Mac)
 Mỗi lần push, GitHub Actions (`.github/workflows/apple.yml`) build trên máy macOS và đính kèm:
-- `FPTChat-macOS` → file `FPTChat-macOS.zip`
-- `FPTChat-iOS-unsigned` → file `FPTChat-iOS-unsigned.ipa`
+- `Luna-macOS` → file `Luna-macOS.zip`
+- `Luna-iOS-unsigned` → file `Luna-iOS-unsigned.ipa`
 
 Vào tab **Actions** của repo → chọn lần chạy mới nhất có dấu ✅ → kéo xuống mục **Artifacts**.
 
-**macOS:** giải nén → kéo `FPTChat.app` vào Applications. App chỉ được ký ad-hoc, nên lần đầu
+**macOS:** giải nén → kéo `Luna.app` vào Applications. App chỉ được ký ad-hoc, nên lần đầu
 macOS sẽ chặn. Chuột phải → **Open** → **Open**. Nếu vẫn bị chặn, vào **System Settings → Privacy & Security → Open Anyway**,
-hoặc chạy `xattr -cr /Applications/FPTChat.app` trong Terminal.
+hoặc chạy `xattr -cr /Applications/Luna.app` trong Terminal.
 
 **iPhone:** file `.ipa` chưa ký, phải ký bằng Apple ID của bạn trước khi cài:
 1. Cài [Sideloadly](https://sideloadly.io) (Windows hoặc Mac), cắm iPhone vào máy bằng cáp.
@@ -148,7 +173,7 @@ hoặc chạy `xattr -cr /Applications/FPTChat.app` trong Terminal.
 4. iOS 16 trở lên: bật **Cài đặt → Quyền riêng tư & Bảo mật → Chế độ nhà phát triển**.
 
 Nếu Sideloadly báo lỗi khi ký (thường do Share Extension / App Group với Apple ID miễn phí), bật
-**Advanced Options → Remove app extensions** rồi cài lại. App vẫn chạy đủ, chỉ mất mục "Chia sẻ → FPT Chat".
+**Advanced Options → Remove app extensions** rồi cài lại. App vẫn chạy đủ, chỉ mất mục "Chia sẻ → Luna".
 
 Với Apple ID miễn phí, app hết hạn sau **7 ngày**, khi đó cần ký lại. Tài khoản Apple Developer
 ($99/năm) cho thời hạn 1 năm và có thể phát hành qua TestFlight.
@@ -180,10 +205,10 @@ Thư mục `desktop/` là app Windows (Electron) chạy chính web app này. Gi�
 Nhập bằng giọng nói trên Windows dùng model speech-to-text của FPT: điền ô "Model nhận giọng nói" trong Cài đặt.
 
 ### Tải bản build sẵn
-1. Vào tab **Actions** của repo → workflow **Windows app** → lần chạy mới nhất → tải artifact **FPTChat-Windows** (file zip).
+1. Vào tab **Actions** của repo → workflow **Windows app** → lần chạy mới nhất → tải artifact **Luna-Windows** (file zip).
 2. Giải nén ra, chọn một trong hai:
-   - `FPTChat-Windows-Setup.exe`: bản cài đặt, có shortcut trên Desktop và Start Menu;
-   - `FPTChat-Windows-Portable.exe`: chạy luôn, không cần cài.
+   - `Luna-Windows-Setup.exe`: bản cài đặt, có shortcut trên Desktop và Start Menu;
+   - `Luna-Windows-Portable.exe`: chạy luôn, không cần cài.
 3. Bản cài chưa được ký số nên Windows SmartScreen sẽ báo *"Windows protected your PC"*. Bấm **More info → Run anyway**.
 
 ### Tự chạy / build từ mã nguồn
@@ -224,7 +249,7 @@ Không có hệ thống nào an toàn tuyệt đối. App được thiết kế 
 
 **Giới hạn còn lại (cần biết)**
 - Ai đang dùng máy của bạn khi app đã mở khoá thì xem được mọi thứ. Hãy khoá máy tính/điện thoại khi rời đi.
-- Nội dung gửi tới API (FPT AI) và các máy chủ MCP bạn bật thì phụ thuộc chính sách của bên đó.
+- Nội dung gửi tới các nguồn AI bạn dùng và các máy chủ MCP bạn bật thì phụ thuộc chính sách của bên đó.
 - Bản web (PWA) chạy trong trình duyệt: tiện ích mở rộng độc hại của trình duyệt có thể đọc trang. Dữ liệu nhạy cảm nên dùng app gốc.
 - Bản cài Windows/iOS chưa ký số thương mại (SmartScreen/Apple sẽ cảnh báo). Chỉ tải từ GitHub Actions của repo này.
 

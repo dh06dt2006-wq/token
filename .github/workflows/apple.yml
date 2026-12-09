@@ -49,8 +49,8 @@ jobs:
             -destination 'generic/platform=macOS' -derivedDataPath build \
             CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= CODE_SIGN_ENTITLEMENTS= \
             build 2>&1 | grep -E "error:|warning: .*\.swift|BUILD (SUCCEEDED|FAILED)" || true
-          test -d build/Build/Products/Release/FPTChat.app
-          ditto -c -k --keepParent build/Build/Products/Release/FPTChat.app FPTChat-macOS.zip
+          test -d build/Build/Products/Release/Luna.app
+          ditto -c -k --keepParent build/Build/Products/Release/Luna.app Luna-macOS.zip
 
       - name: Build iOS app (unsigned .ipa, for sideloading)
         run: |
@@ -59,17 +59,17 @@ jobs:
             -destination 'generic/platform=iOS' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             build 2>&1 | grep -E "error:|warning: .*\.swift|BUILD (SUCCEEDED|FAILED)" || true
-          test -d build/Build/Products/Release-iphoneos/FPTChat.app
+          test -d build/Build/Products/Release-iphoneos/Luna.app
           mkdir -p Payload
-          cp -R build/Build/Products/Release-iphoneos/FPTChat.app Payload/
-          zip -qry FPTChat-iOS-unsigned.ipa Payload
+          cp -R build/Build/Products/Release-iphoneos/Luna.app Payload/
+          zip -qry Luna-iOS-unsigned.ipa Payload
 
       - uses: actions/upload-artifact@v4
         with:
-          name: FPTChat-macOS
-          path: FPTChat-macOS.zip
+          name: Luna-macOS
+          path: Luna-macOS.zip
 
       - uses: actions/upload-artifact@v4
         with:
-          name: FPTChat-iOS-unsigned
-          path: FPTChat-iOS-unsigned.ipa
+          name: Luna-iOS-unsigned
+          path: Luna-iOS-unsigned.ipa

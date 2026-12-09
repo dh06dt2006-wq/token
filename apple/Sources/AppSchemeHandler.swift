@@ -22,6 +22,8 @@ final class AppSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionDataDelega
     private var sessionTaskFor: [ObjectIdentifier: URLSessionDataTask] = [:]
     private var schemeTaskFor: [Int: WKURLSchemeTask] = [:]
     private var stashedBodies: [String: Data] = [:]
+    /// Proxy tasks whose response headers were already sent to the page.
+    private var answered: Set<Int> = []
 
     /// Request bodies are handed over by JS via a script message first, because WebKit does
     /// not reliably pass fetch() bodies to custom-scheme handlers.
@@ -48,6 +50,7 @@ final class AppSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionDataDelega
     func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {
         if let task = sessionTaskFor.removeValue(forKey: ObjectIdentifier(urlSchemeTask)) {
             schemeTaskFor.removeValue(forKey: task.taskIdentifier)
+            answered.remove(task.taskIdentifier)
             task.cancel()
         }
     }
@@ -95,9 +98,9 @@ final class AppSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionDataDelega
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         guard let target = items.first(where: { $0.name == "u" })?.value,
               let targetURL = URL(string: target),
-              targetURL.scheme?.lowercased() == "https"
+              Self.allowedTarget(targetURL)
         else {
-            respond(task, status: 400, text: "Only https:// API URLs are allowed")
+            respond(task, status: 400, text: "Chỉ cho phép địa chỉ https:// (hoặc http://localhost cho Ollama / LM Studio)")
             return
         }
         let original = task.request
@@ -105,7 +108,8 @@ final class AppSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionDataDelega
         req.httpMethod = original.httpMethod ?? "GET"
         for (key, value) in original.allHTTPHeaderFields ?? [:] {
             let k = key.lowercased()
-            if ["authorization", "content-type", "accept", "mcp-session-id", "mcp-protocol-version", "last-event-id"].contains(k) {
+            if ["authorization", "content-type", "accept", "mcp-session-id", "mcp-protocol-version", "last-event-id",
+                "x-api-key", "anthropic-version", "anthropic-beta", "anthropic-dangerous-direct-browser-access"].contains(k) {
                 req.setValue(value, forHTTPHeaderField: key)
             }
         }
@@ -137,6 +141,7 @@ final class AppSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionDataDelega
         }
         let out = HTTPURLResponse(url: pageURL, statusCode: http?.statusCode ?? 200,
                                   httpVersion: "HTTP/1.1", headerFields: headers)!
+        answered.insert(dataTask.taskIdentifier)
         task.didReceive(out)
         completionHandler(.allow)
     }
@@ -148,14 +153,35 @@ final class AppSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionDataDelega
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let schemeTask = schemeTaskFor.removeValue(forKey: task.taskIdentifier) else { return }
         sessionTaskFor.removeValue(forKey: ObjectIdentifier(schemeTask))
+        let hadAnswer = answered.remove(task.taskIdentifier) != nil
         if let error {
-            schemeTask.didFailWithError(error)
+            // Before any answer, report why as an HTTP error: WebKit would only say "Load failed".
+            if !hadAnswer, (error as? URLError)?.code != .cancelled {
+                let host = task.originalRequest?.url?.host ?? "API"
+                let body = ["error": ["message": "Không kết nối được tới \(host): \(error.localizedDescription)"]]
+                let data = (try? JSONSerialization.data(withJSONObject: body)) ?? Data()
+                let url = schemeTask.request.url ?? AppScheme.startURL
+                schemeTask.didReceive(HTTPURLResponse(url: url, statusCode: 502, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json; charset=utf-8"])!)
+                schemeTask.didReceive(data)
+                schemeTask.didFinish()
+            } else {
+                schemeTask.didFailWithError(error)
+            }
         } else {
             schemeTask.didFinish()
         }
     }
 
     // MARK: Helpers
+
+    /// https anywhere; plain http only to this device (Ollama, LM Studio).
+    static func allowedTarget(_ url: URL) -> Bool {
+        switch url.scheme?.lowercased() {
+        case "https": return true
+        case "http": return ["localhost", "127.0.0.1", "::1"].contains(url.host?.lowercased() ?? "")
+        default: return false
+        }
+    }
 
     private func respond(_ task: WKURLSchemeTask, status: Int, text: String) {
         let url = task.request.url ?? AppScheme.startURL
