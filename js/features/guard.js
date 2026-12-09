@@ -29,11 +29,19 @@ export function needsApproval(name, tool, conv) {
   return holdsPrivateData(conv);
 }
 
-/** Shows what the tool will send and resolves to true (allowed) or false. */
-export function approveTool(name, tool, args, conv) {
+let queue = Promise.resolve(); // parallel subagents: one question on screen at a time
+
+/** Shows what the tool will send and resolves to true (allowed) or false. `from` names the subagent asking. */
+export function approveTool(name, tool, args, conv, from) {
   if (!needsApproval(name, tool, conv)) return Promise.resolve(true);
   const key = conv?.id || "";
   if (allowed.get(key)?.has(name)) return Promise.resolve(true);
+  const turn = queue.then(() => (allowed.get(key)?.has(name) ? true : ask(name, tool, args, key, from)));
+  queue = turn.catch(() => {});
+  return turn;
+}
+
+function ask(name, tool, args, key, from) {
   return new Promise((resolve) => {
     let answer = false;
     const shown = JSON.stringify(args ?? {}, null, 2);
@@ -41,7 +49,7 @@ export function approveTool(name, tool, args, conv) {
       ? "Tác vụ theo lịch sẽ tự chạy sau này, kể cả khi bạn không mở app."
       : "Cuộc trò chuyện này có dữ liệu riêng (workspace hoặc file đính kèm). Nội dung bên dưới sẽ được gửi ra ngoài — nếu trông lạ (ví dụ chứa nội dung file, mật khẩu, khoá), hãy từ chối: có thể AI đang bị một trang web/file lừa (prompt injection).";
     const body = el("div", { class: "stack guard" },
-      el("p", { html: `AI muốn dùng công cụ <b>${escapeHtml(tool?.label || name)}</b>.` }),
+      el("p", { html: `${from ? `Subagent <b>“${escapeHtml(from)}”</b>` : "AI"} muốn dùng công cụ <b>${escapeHtml(tool?.label || name)}</b>.` }),
       el("p", { class: "muted small", text: why }),
       el("pre", { class: "guard-args", text: shown.length > 4000 ? shown.slice(0, 4000) + "\n…" : shown }),
       el("div", { class: "row wrap end" },

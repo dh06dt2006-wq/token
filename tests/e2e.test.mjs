@@ -725,3 +725,73 @@ test("Claude: a stream cut during a tool call runs no tool and says so", () => w
   assert.equal(await page.locator(".msg.assistant .step").count(), 0, "the half-written tool call did not run");
   assert.equal(log.filter((x) => x.claude === "messages" && x.body.stream).length, 1, "no follow-up turn");
 }));
+
+test("subagents: run in parallel with their own tools, failures reported, main model sums up", () => withApp({}, async ({ page, log }) => {
+  await sendMessage(page, "SUBAGENTS FAIL nghiên cứu ba việc");
+  await page.waitForFunction(() => /Tổng hợp:/.test(document.querySelector(".msg.assistant:last-child .content")?.innerText || ""), null, { timeout: 15000 });
+  const subs = log.filter((x) => x.sub);
+  assert.equal(subs.length, 4, "A, B (twice: tool call + answer), C");
+  const firstRound = subs.filter((x) => !x.sub.includes("Đã tính")).sort((a, b) => a.start - b.start).slice(0, 3);
+  assert.ok(firstRound[1].start < firstRound[0].end && firstRound[2].start < firstRound[0].end, "the three subagents overlap in time");
+  // subagents get tools, but not nesting / scheduling / memory
+  for (const s of subs) {
+    assert.ok(s.tools.includes("calculator"));
+    assert.ok(!s.tools.some((t) => ["run_subagents", "schedule_task", "save_memory"].includes(t)), "no nested subagents: " + s.tools);
+  }
+  // what the main model got back
+  const main = log.filter((b) => b.messages && b.stream && b.messages.some((m) => m.role === "tool")).at(-1);
+  const result = JSON.parse(main.messages.find((m) => m.role === "tool").content);
+  assert.deepEqual(result.results.map((r) => [r.title, r.ok]), [["Việc A", true], ["Việc B", true], ["Việc C", false]]);
+  assert.match(result.results[1].answer, /Đã tính: 42/);
+  assert.match(result.results[2].error, /subagent boom/);
+  assert.deepEqual(result.results[1].tools_used, ["calculator"]);
+  // UI
+  const step = page.locator(".msg.assistant .agents-step").last();
+  assert.match(await step.locator("summary").innerText(), /Subagent song song · 3\/3 xong/);
+  assert.equal(await step.locator(".agent-row.done").count(), 2);
+  assert.equal(await step.locator(".agent-row.error").count(), 1);
+}));
+
+test("subagents: the parallel limit and the on/off switch are respected", () => withApp({ settings: { subagentMax: 1 } }, async ({ page, log }) => {
+  await sendMessage(page, "SUBAGENTS tuần tự");
+  await page.waitForFunction(() => /Tổng hợp:/.test(document.querySelector(".msg.assistant:last-child .content")?.innerText || ""), null, { timeout: 15000 });
+  const subs = log.filter((x) => x.sub).sort((a, b) => a.start - b.start);
+  for (let i = 1; i < subs.length; i++) assert.ok(subs[i].start >= subs[i - 1].end, "one at a time");
+  await page.evaluate(async () => { const { settings, saveSettings } = await import("/js/state.js"); settings.subagentsOn = false; saveSettings(); });
+  await page.click("#newChat");
+  await sendMessage(page, "Xin chào");
+  const last = log.filter((b) => b.stream && b.messages).at(-1);
+  assert.ok(!(last.tools || []).some((t) => t.function.name === "run_subagents"));
+}));
+
+test("subagents: Stop cancels every running subagent", () => withApp({}, async ({ page, log }) => {
+  await page.fill("#input", "SUBAGENTS dừng giữa chừng");
+  await page.click("#sendBtn");
+  await page.waitForSelector(".agent-row.running");
+  await page.click("#sendBtn"); // Stop
+  await page.waitForFunction(() => !document.querySelector("#sendBtn").classList.contains("stop"));
+  await page.waitForTimeout(600);
+  assert.ok(!log.some((b) => b.stream && b.messages?.some((m) => m.role === "tool" && m.content.includes("results"))), "the main model was not asked to sum up");
+  assert.match(await page.locator(".msg.assistant").last().innerText(), /Đã dừng/);
+}));
+
+test("guard: parallel subagents ask one question at a time and say who is asking", () => withApp({}, async ({ page }) => {
+  await page.evaluate(async () => {
+    const { approveTool } = await import("/js/features/guard.js");
+    const conv = { id: "c-guard", workspaceId: "w1", nodes: {} };
+    const tool = { label: "Tìm kiếm web" };
+    window.__answers = Promise.all([
+      approveTool("web_search", tool, { query: "một" }, conv, "Việc A"),
+      approveTool("web_search", tool, { query: "hai" }, conv, "Việc B"),
+    ]);
+  });
+  const sheet = page.locator("dialog.guard-sheet[open]");
+  await sheet.waitFor();
+  assert.equal(await sheet.count(), 1, "only one question on screen");
+  assert.match(await sheet.innerText(), /Subagent “Việc A”/);
+  await sheet.locator("button:has-text('Từ chối')").click();
+  await page.waitForFunction(() => /Việc B/.test(document.querySelector("dialog.guard-sheet[open]")?.innerText || ""));
+  assert.equal(await page.locator("dialog.guard-sheet[open]").count(), 1);
+  await page.locator("dialog.guard-sheet[open] button:has-text('Cho phép lần này')").click();
+  assert.deepEqual(await page.evaluate(() => window.__answers), [false, true]);
+}));

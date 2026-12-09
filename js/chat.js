@@ -186,8 +186,8 @@ export function fillAssistant(node, msg, streaming) {
     html += `<details class="thinking"${open ? " open" : ""}><summary>${still ? "Đang suy nghĩ…" : "Đã suy nghĩ"}</summary><div class="think-body">${escapeHtml(think)}</div></details>`;
   }
   if (msg.steps?.length) {
-    html += `<div class="steps">` + msg.steps.map((s) =>
-      `<details class="step ${s.status}"><summary>${ICON.tool}<span>${escapeHtml(s.label)}${s.status === "running" ? "…" : ""}</span><code>${escapeHtml(shortArgs(s.args))}</code></summary>${s.result ? `<pre>${escapeHtml(s.result)}</pre>` : ""}</details>`).join("") + `</div>`;
+    html += `<div class="steps">` + msg.steps.map((s) => (s.agents ? agentsStep(s) :
+      `<details class="step ${s.status}"><summary>${ICON.tool}<span>${escapeHtml(s.label)}${s.status === "running" ? "…" : ""}</span><code>${escapeHtml(shortArgs(s.args))}</code></summary>${s.result ? `<pre>${escapeHtml(s.result)}</pre>` : ""}</details>`)).join("") + `</div>`;
   }
   html += renderMarkdown(answer);
   if (msg.images?.length) html += `<div class="gen-imgs">${msg.images.map((u) => (/^data:image\//.test(u) ? `<a href="${escapeHtml(u)}" target="_blank"><img src="${escapeHtml(u)}" alt="Ảnh được tạo"></a>` : `<a class="ext-img" href="${escapeHtml(u)}" target="_blank" rel="noopener noreferrer">🖼 Mở ảnh được tạo</a>`)).join("")}</div>`;
@@ -203,6 +203,16 @@ export function fillAssistant(node, msg, streaming) {
   }
   const tb = content.querySelector(".think-body");
   if (tb && streaming) tb.scrollTop = tb.scrollHeight;
+}
+
+const AGENT_ICON = { queued: "⏳", running: "⟳", done: "✓", error: "⚠" };
+/** A run_subagents step: one row per subagent, live while they work. */
+function agentsStep(s) {
+  const done = s.agents.filter((a) => a.status === "done" || a.status === "error").length;
+  const rows = s.agents.map((a) =>
+    `<li class="agent-row ${a.status}"><span class="agent-ic">${AGENT_ICON[a.status] || ""}</span><div><b>${escapeHtml(a.title)}</b>` +
+    `${a.tools ? `<small> · ${a.tools} công cụ</small>` : ""}${a.preview ? `<p>${escapeHtml(a.preview)}</p>` : ""}</div></li>`).join("");
+  return `<details class="step agents-step ${s.status}"${s.status === "running" ? " open" : ""}><summary>${ICON.tool}<span>${escapeHtml(s.label)} · ${done}/${s.agents.length} xong</span></summary><ul class="agents">${rows}</ul></details>`;
 }
 
 function shortArgs(a) {

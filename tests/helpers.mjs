@@ -99,6 +99,32 @@ export async function mockApi(page, log = []) {
     if (!body.stream && sys.includes("Đánh giá xem các kết quả")) return reply('{"enough": false, "queries": ["trạm sạc xe điện"]}');
     if (!body.stream && sys.includes("Bạn là biên tập viên")) return reply("```\nĐOẠN ĐÃ SỬA\n```");
     if (!body.stream) return reply("Tiêu đề thử nghiệm");
+    // Parallel subagents. The main model hands out work; each subagent is recognised by its system prompt.
+    if (sys.includes("Bạn là một subagent")) {
+      const t0 = Date.now();
+      await new Promise((res) => setTimeout(res, 300)); // slow enough to see whether they overlap
+      log.push({ sub: text, start: t0, end: Date.now(), tools: (body.tools || []).map((t) => t.function.name) });
+      if (text.includes("FAILSUB")) return r.fulfill({ status: 500, json: { error: { message: "subagent boom" } } });
+      const sse2 = { "content-type": "text/event-stream" };
+      if (text.includes("CALCSUB") && !msgs.some((m) => m.role === "tool")) {
+        return r.fulfill({ headers: sse2, body: sse([
+          { choices: [{ delta: { tool_calls: [{ index: 0, id: "s1", type: "function", function: { name: "calculator", arguments: '{"expression":"6*7"}' } }] } }] },
+          { choices: [{ delta: {}, finish_reason: "tool_calls" }] },
+        ]) });
+      }
+      const toolMsg = msgs.find((m) => m.role === "tool");
+      return r.fulfill({ headers: sse2, body: sse(textChunks(toolMsg ? `Đã tính: ${JSON.parse(toolMsg.content).result}` : `Kết quả cho: ${text}`)) });
+    }
+    if (body.stream && msgs.some((m) => m.role === "user" && typeof m.content === "string" && m.content.includes("SUBAGENTS"))) {
+      const toolMsg = msgs.find((m) => m.role === "tool");
+      const h = { "content-type": "text/event-stream" };
+      if (toolMsg) return r.fulfill({ headers: h, body: sse(textChunks("Tổng hợp: " + toolMsg.content.slice(0, 1500))) });
+      const tasks = [{ title: "Việc A", prompt: "Làm việc A" }, { title: "Việc B", prompt: "CALCSUB tính 6*7" }, { title: "Việc C", prompt: text.includes("FAIL") ? "FAILSUB việc C" : "Làm việc C" }];
+      return r.fulfill({ headers: h, body: sse([
+        { choices: [{ delta: { tool_calls: [{ index: 0, id: "m1", type: "function", function: { name: "run_subagents", arguments: JSON.stringify({ tasks }) } }] } }] },
+        { choices: [{ delta: {}, finish_reason: "tool_calls" }] },
+      ]) });
+    }
     if (sys.includes("chuyên gia nghiên cứu")) return r.fulfill({ headers: { "content-type": "text/event-stream" }, body: sse(textChunks("## Tóm tắt\n\nThị trường xe điện tăng nhanh [1], giá pin giảm [2], trạm sạc mở rộng [3].")) });
     if (text.includes("ERR")) return r.fulfill({ status: 500, json: { error: { message: "boom" } } });
     const headers = { "content-type": "text/event-stream" };

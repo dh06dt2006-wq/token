@@ -17,6 +17,15 @@ let api, apiUrl, app, page, userData, wsDir;
 const seen = []; // requests the mock API received
 const errors = [];
 
+/** Polls an async check in the page until it is true (waitForFunction does not wait on promises reliably). */
+async function until(p, fn, ms = 5000) {
+  const end = Date.now() + ms;
+  while (!(await p.evaluate(fn))) {
+    if (Date.now() > end) throw new Error("timed out waiting for " + fn.toString().slice(0, 120));
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 function startMockApi() {
   const server = http.createServer((req, res) => {
     const chunks = [];
@@ -39,6 +48,20 @@ function startMockApi() {
         }
         res.writeHead(200, { "Content-Type": "text/event-stream" });
         const lastUser = [...j.messages].reverse().find((m) => m.role === "user")?.content || "";
+        // Two parallel subagents editing the same workspace file: both edits must survive.
+        const sysText = String(j.messages[0]?.role === "system" ? j.messages[0].content : "");
+        const callOnce = (name, args, id) => `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id, type: "function", function: { name, arguments: JSON.stringify(args) } }] } }] })}\n\ndata: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "tool_calls" }] })}\n\ndata: [DONE]\n\n`;
+        const say = (t) => `data: ${JSON.stringify({ choices: [{ delta: { content: t }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`;
+        if (sysText.includes("Bạn là một subagent")) {
+          if (j.messages.some((m) => m.role === "tool")) return res.end(say("Đã sửa phần " + lastUser));
+          await new Promise((r) => setTimeout(r, 100));
+          const [from, to] = String(lastUser).includes("ghi") ? ["ghi", "GHI"] : ["chú", "CHÚ"];
+          return res.end(callOnce("ws_edit_file", { path: "notes.txt", old_text: from, new_text: to }, "e-" + from));
+        }
+        if (String(lastUser).includes("WSPAR")) {
+          if (j.messages.some((m) => m.role === "tool")) return res.end(say("Tổng hợp xong."));
+          return res.end(callOnce("run_subagents", { tasks: [{ title: "Sửa chữ ghi", prompt: "ghi" }, { title: "Sửa chữ chú", prompt: "chú" }] }, "p1"));
+        }
         if (String(lastUser).includes("WSTEST")) {
           // Workspace tool loop: search → edit → answer
           const toolMsgs = j.messages.filter((m) => m.role === "tool");
@@ -186,6 +209,19 @@ test("workspace: pick a folder, the AI searches and edits a file in it (with con
   assert.match(err, /\.\./);
 });
 
+test("subagents in parallel edit the same workspace file without losing either edit, each confirmed", async () => {
+  const confirms = [];
+  const onDialog = (d) => { confirms.push(d.message()); d.accept(); };
+  page.on("dialog", onDialog);
+  await page.fill("#input", "WSPAR sửa notes");
+  await page.click("#sendBtn");
+  await page.waitForFunction(() => /Tổng hợp xong/.test(document.querySelector(".msg.assistant:last-child .content")?.innerText || ""), null, { timeout: 15000 });
+  page.off("dialog", onDialog);
+  assert.equal(readFileSync(join(wsDir, "notes.txt"), "utf8"), "GHI CHÚ");
+  assert.equal(confirms.length, 2);
+  assert.ok(confirms.every((c) => /^Subagent “Sửa chữ (ghi|chú)” muốn sửa file/.test(c)), confirms.join(" | "));
+});
+
 test("MCP over stdio: the Windows shell runs a local server process", async () => {
   const fixture = fileURLToPath(new URL("./fixtures/mcp-echo.mjs", import.meta.url));
   const r = await page.evaluate(async ({ node, fixture }) => {
@@ -237,10 +273,11 @@ test("remote access: a phone browser uses the computer's data, API key and works
     const call = seen.slice(before).find((r) => r.body.includes("Từ điện thoại"));
     assert.equal(call.auth, "Bearer sk-win");
     // …and the conversation shows up on the computer.
-    await page.waitForFunction(async () => (await import("/js/store.js")).data.convs.some((c) => Object.values(c.nodes).some((n) => n.content === "Từ điện thoại")), null, { timeout: 5000 });
+    await until(page, () => import("/js/store.js").then((m) => m.data.convs.some((c) => Object.values(c.nodes).some((n) => n.content === "Từ điện thoại"))), 5000);
     // A change on the computer reaches the phone live (after the phone's automatic title has landed,
     // so the two edits don't race).
-    await page.waitForFunction(async () => (await import("/js/store.js")).data.convs.some((c) => c.title === "Tiêu đề Windows" && Object.values(c.nodes).some((n) => n.content === "Từ điện thoại")), null, { timeout: 10000 });
+    await until(page, () => import("/js/store.js").then((m) => m.data.convs.some((c) => c.title === "Tiêu đề Windows" && Object.values(c.nodes).some((n) => n.content === "Từ điện thoại"))), 10000);
+    await until(phone, () => import("/js/store.js").then((m) => m.data.convs.some((c) => c.title === "Tiêu đề Windows" && Object.values(c.nodes).some((n) => n.content === "Từ điện thoại"))), 10000);
     await page.evaluate(async () => {
       const { data, put } = await import("/js/store.js");
       const c = data.convs.find((x) => Object.values(x.nodes).some((n) => n.content === "Từ điện thoại"));
@@ -303,7 +340,7 @@ test("security: remote access pairing, tokens, lockout, MCP and file limits", as
   // …and saving the list from the phone keeps the real token on the computer.
   const servers = JSON.parse(db).kv.mcpServers;
   assert.equal((await req("/__remote__/db", { method: "POST", token, body: { op: "kv", key: "mcpServers", val: servers.map((x) => ({ ...x, name: x.name + " " })) } })).status, 200);
-  await page.waitForFunction(async () => (await import("/js/store.js")).getKV("mcpServers").find((x) => x.id === "gh")?.token === "ghp_TOP_SECRET");
+  await until(page, () => import("/js/store.js").then((m) => m.getKV("mcpServers").find((x) => x.id === "gh")?.token === "ghp_TOP_SECRET"), 5000);
 
   // A phone cannot make the computer run a program it has not approved.
   const rce = await req("/__remote__/mcp", { method: "POST", token, body: { server: { id: "x", command: process.execPath, args: "-e \"require('fs').writeFileSync('pwned','1')\"" }, message: { jsonrpc: "2.0", id: 1, method: "initialize" } } });

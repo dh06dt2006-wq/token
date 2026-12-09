@@ -23,6 +23,9 @@ export const settings = Object.assign(
     styleId: "normal",
     memoryOn: true,
     toolsOn: true,
+    subagentsOn: true, // the model may hand independent pieces of work to parallel subagents
+    subagentMax: 3, // how many run at the same time (1–6)
+    subagentModel: "", // model for subagents ("" = the chat's model)
     tavilyKey: "",
     fetchProxy: "",
     imageModel: "",

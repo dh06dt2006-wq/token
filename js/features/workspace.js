@@ -206,10 +206,10 @@ export async function readText(ws, path) {
   return text;
 }
 
-async function confirmWrite(ws, path, content, verb) {
+async function confirmWrite(ws, path, content, verb, from) {
   if (ws.autoWrite) return true;
   const preview = content.length > 600 ? content.slice(0, 600) + "\n…" : content;
-  return confirm(`AI muốn ${verb} file trong workspace “${ws.name}”:\n${path} (${content.length.toLocaleString("vi-VN")} ký tự)\n\n${preview}\n\nĐồng ý?`);
+  return confirm(`${from ? `Subagent “${from}”` : "AI"} muốn ${verb} file trong workspace “${ws.name}”:\n${path} (${content.length.toLocaleString("vi-VN")} ký tự)\n\n${preview}\n\nĐồng ý?`);
 }
 
 const blobToB64 = async (blob) => {
@@ -228,6 +228,17 @@ export async function writeWorkspaceFile(ws, path, blob) {
 }
 
 // ---------------- tools for the model ----------------
+
+// Parallel subagents may edit the same file: each read-modify-write of a path waits for the previous one.
+const fileLocks = new Map();
+async function withFileLock(ws, path, fn) {
+  const key = ws.id + "\u0000" + path;
+  const prev = fileLocks.get(key) || Promise.resolve();
+  const run = prev.then(fn, fn);
+  const tail = run.catch(() => {});
+  fileLocks.set(key, tail);
+  try { return await run; } finally { if (fileLocks.get(key) === tail) fileLocks.delete(key); }
+}
 
 function needWs(ctx) {
   if (!ctx.workspace) throw new Error("Cuộc trò chuyện này chưa gắn workspace");
@@ -284,9 +295,11 @@ export const WORKSPACE_TOOLS = {
     run: async ({ path, content }, ctx) => {
       const ws = needWs(ctx);
       splitPath(path);
-      if (!(await confirmWrite(ws, path, String(content), "ghi"))) return { written: false, reason: "Người dùng từ chối" };
-      await op(ws, "write", { path, content: String(content) });
-      return { written: true, path, chars: String(content).length };
+      return withFileLock(ws, path, async () => {
+        if (!(await confirmWrite(ws, path, String(content), "ghi", ctx.agentTitle))) return { written: false, reason: "Người dùng từ chối" };
+        await op(ws, "write", { path, content: String(content) });
+        return { written: true, path, chars: String(content).length };
+      });
     },
   },
   ws_edit_file: {
@@ -300,15 +313,17 @@ export const WORKSPACE_TOOLS = {
     },
     run: async ({ path, old_text, new_text, replace_all }, ctx) => {
       const ws = needWs(ctx);
+      return withFileLock(ws, path, async () => {
       const blob = await op(ws, "readBytes", { path });
       const text = await blob.text();
       const count = old_text ? text.split(old_text).length - 1 : 0;
       if (!count) return { error: "Không tìm thấy old_text trong file (phải khớp chính xác, kể cả khoảng trắng)" };
       if (count > 1 && !replace_all) return { error: `old_text xuất hiện ${count} lần; thêm ngữ cảnh để duy nhất hoặc đặt replace_all` };
       const next = replace_all ? text.split(old_text).join(new_text) : text.replace(old_text, () => new_text);
-      if (!(await confirmWrite(ws, path, `- ${old_text}\n+ ${new_text}`, "sửa"))) return { edited: false, reason: "Người dùng từ chối" };
+      if (!(await confirmWrite(ws, path, `- ${old_text}\n+ ${new_text}`, "sửa", ctx.agentTitle))) return { edited: false, reason: "Người dùng từ chối" };
       await op(ws, "write", { path, content: next });
       return { edited: true, path, replacements: replace_all ? count : 1 };
+      });
     },
   },
 };

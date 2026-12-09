@@ -78,12 +78,13 @@ export function buildMessages(conv, upTo) {
  * Generate into assistant node `node` (mutated as it streams; call onUpdate to repaint).
  * Handles tool calls in a loop, then fills node.content / reasoning / steps / sources / usage.
  */
-export async function generate({ messages, model, node, signal, onUpdate, useTools = settings.toolsOn, joiner = "\n\n", conv }) {
-  const opts = { workspace: findWorkspace(conv?.workspaceId), conv };
+export async function generate({ messages, model, node, signal, onUpdate, useTools = settings.toolsOn, joiner = "\n\n", conv, depth = 0, agentTitle }) {
+  // depth > 0: a subagent (features/subagents.js) — fewer tools, and its tool prompts name it.
+  const opts = { workspace: findWorkspace(conv?.workspaceId), conv, depth };
   const toolsOk = useTools && getCap(model, "tools") !== false;
   if (toolsOk && allServers().some((s) => s.enabled)) await loadMcpTools();
   let tools = toolsOk ? toolSchemas(opts) : null;
-  const ctx = { sources: node.sources || [], images: node.images || [], outFiles: node.outFiles || [], signal, ...opts };
+  const ctx = { sources: node.sources || [], images: node.images || [], outFiles: node.outFiles || [], signal, model, onUpdate, agentTitle, ...opts };
   node.steps ||= [];
   delete node.notice;
   const convo = [...messages];
@@ -134,6 +135,7 @@ export async function generate({ messages, model, node, signal, onUpdate, useToo
       const step = { name: tc.function.name, label: getTool(tc.function.name)?.label || tc.function.name, args: tc.function.arguments, status: "running" };
       node.steps.push(step);
       onUpdate?.();
+      ctx.step = step;
       const result = await runTool(tc.function.name, tc.function.arguments, ctx);
       step.status = result?.error ? "error" : "done";
       step.result = JSON.stringify(result).slice(0, 4000);

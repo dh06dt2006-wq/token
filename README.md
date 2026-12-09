@@ -37,6 +37,15 @@ không cần App Store — mở bằng trình duyệt rồi "Thêm vào màn hì
 - Cài đặt → 🔊 Giọng đọc tiếng Việt: chọn giọng, tốc độ, cao độ, nghe thử, hướng dẫn cài thêm giọng cho Windows / iPhone / Mac / Android. App tự ưu tiên giọng tự nhiên (Natural / Nâng cao) nếu máy có.
 - **Hội thoại bằng giọng nói** (nút 🎧): nói → app tự nhận biết khi bạn ngừng nói → gửi → đọc câu trả lời → nghe tiếp, không cần chạm. Chạm vòng tròn để ngắt khi AI đang nói. Các lượt nói vẫn được lưu vào lịch sử.
 
+**Subagent song song** (Cài đặt → Công cụ)
+- Khi gặp việc lớn tách được thành nhiều phần độc lập (nghiên cứu nhiều chủ đề, đọc/sửa nhiều file, so sánh nhiều phương án…),
+  AI tự giao từng phần cho một **subagent**; các subagent **chạy cùng lúc**, mỗi cái có vòng công cụ riêng (tìm web, workspace,
+  máy tính, kỹ năng, MCP…), rồi AI chính tổng hợp thành một câu trả lời. Tiến độ từng subagent hiện ngay trong câu trả lời.
+- Cài đặt: bật/tắt, **số subagent chạy cùng lúc** (1–6, mặc định 3), **model cho subagent** (để trống = model đang chat; có thể chọn model rẻ hơn).
+- Subagent không tự tạo subagent khác, không lên lịch tác vụ, không ghi bộ nhớ. Được ghi/sửa file workspace nhưng **mỗi lần vẫn hỏi bạn**
+  (trừ khi workspace bật tự ghi); các lần sửa cùng một file được xếp hàng để không mất thay đổi. Hộp xác nhận ghi rõ subagent nào đang hỏi.
+- Nút Dừng dừng tất cả. Danh sách model được phép và hạn mức sử dụng áp dụng cho cả subagent (mỗi subagent tốn token riêng).
+
 **Nghiên cứu sâu** (chip 🔬 cạnh ô nhập, hoặc `/nghiencuu <câu hỏi>`; cần Tavily API key)
 - AI tự lập kế hoạch 3–6 truy vấn, tìm kiếm, đọc kỹ các trang tốt nhất (app iOS/macOS/Windows hoặc khi có proxy), đánh giá chỗ còn thiếu rồi tìm thêm một vòng.
 - Kết quả là **báo cáo** có tóm tắt, các phần, kết luận và **trích dẫn [n]** kèm danh sách nguồn. Từng bước hiện ra khi đang chạy; bấm Dừng bất cứ lúc nào.

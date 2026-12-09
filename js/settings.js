@@ -45,6 +45,8 @@ export function openSettings() {
   const max = el("input", { class: "field", type: "number", min: 1, placeholder: "mặc định", value: settings.maxTokens });
   const titleModel = el("input", { class: "field", list: "modelDatalist", placeholder: "(dùng model đang chat)", value: settings.titleModel });
   const tavily = secretInput(settings.tavilyKey, "tvly-…");
+  const subMax = el("input", { class: "field", type: "number", min: 1, max: 6, value: settings.subagentMax ?? 3 });
+  const subModel = el("input", { class: "field mono", placeholder: "(model đang chat)", value: settings.subagentModel || "", spellcheck: false, autocomplete: "off" });
   const voiceLang = el("select", { class: "field" },
     ...[["vi-VN", "Tiếng Việt"], ["en-US", "English (US)"], ["en-GB", "English (UK)"], ["ja-JP", "日本語"], ["ko-KR", "한국어"], ["zh-CN", "中文"], ["fr-FR", "Français"]]
       .map(([v, t]) => el("option", { value: v, text: t, selected: settings.voiceLang === v })));
@@ -61,6 +63,8 @@ export function openSettings() {
     settings.maxTokens = max.value;
     settings.titleModel = titleModel.value.trim();
     settings.tavilyKey = tavily.secret();
+    settings.subagentMax = Math.min(6, Math.max(1, Number(subMax.value) || 3));
+    settings.subagentModel = subModel.value.trim();
     settings.voiceLang = voiceLang.value;
     settings.fetchProxy = fetchProxy.value.trim();
     settings.imageModel = imageModel.value.trim();
@@ -130,6 +134,10 @@ export function openSettings() {
     el("section", {},
       el("h3", { text: "Công cụ" }),
       check("Cho phép AI dùng công cụ (máy tính, ngày giờ, tìm kiếm, đọc web, ghi nhớ, lên lịch…) nếu model hỗ trợ", "toolsOn"),
+      check("Cho phép AI chia việc lớn cho nhiều subagent chạy song song", "subagentsOn"),
+      el("div", { class: "row wrap" },
+        field("Số subagent chạy cùng lúc", subMax, "1–6. Nhiều hơn thì nhanh hơn nhưng tốn token và dễ chạm giới hạn tốc độ của API."),
+        field("Model cho subagent", subModel, "Để trống = dùng model đang chat. Có thể chọn model rẻ/nhanh hơn.")),
       el("div", { class: "row wrap" },
         el("button", { type: "button", class: "btn ghost", text: "⭐ Kỹ năng…", onclick: async () => (await import("./features/skills.js")).manageSkills() }),
         el("button", { type: "button", class: "btn ghost", text: "🔌 Máy chủ MCP…", onclick: async () => (await import("./features/mcp.js")).manageMcp() }),

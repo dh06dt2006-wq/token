@@ -8,6 +8,7 @@ import { WORKSPACE_TOOLS } from "./features/workspace.js";
 import { SKILL_TOOLS, skillToolEnabled } from "./features/skills.js";
 import { mcpTools } from "./features/mcp.js";
 import { approveTool } from "./features/guard.js";
+import { SUBAGENT_TOOL } from "./features/subagents.js";
 
 const MATH = {
   sqrt: Math.sqrt, cbrt: Math.cbrt, abs: Math.abs, round: Math.round, floor: Math.floor, ceil: Math.ceil,
@@ -191,13 +192,17 @@ for (const [name, t] of Object.entries(SKILL_TOOLS)) {
   TOOLS[name] = { ...t, enabled: (o) => skillToolEnabled(name, o?.conv) || (!!o?.workspace && (name === "run_javascript" || name === "create_file")) };
 }
 
+TOOLS.run_subagents = { ...SUBAGENT_TOOL, enabled: (o) => settings.subagentsOn !== false && !o?.depth };
+/** Tools a subagent never gets: no nesting, nothing that outlives the conversation. */
+const MAIN_ONLY = new Set(["run_subagents", "schedule_task", "save_memory"]);
+
 /** Built-in, skill, workspace and MCP tools. */
 export const getTool = (name) => TOOLS[name] || mcpTools()[name];
 
 /** Tools offered for this turn. `opts` = { workspace, conv } of the conversation. */
 export function toolSchemas(opts = {}) {
   return Object.entries({ ...TOOLS, ...mcpTools() })
-    .filter(([, t]) => !t.enabled || t.enabled(opts))
+    .filter(([name, t]) => (!t.enabled || t.enabled(opts)) && !(opts.depth && MAIN_ONLY.has(name)))
     .map(([name, t]) => ({ type: "function", function: { name, ...t.schema } }));
 }
 
@@ -210,7 +215,8 @@ export async function runTool(name, argsJson, ctx) {
   } catch {
     return { error: "Tham số không phải JSON hợp lệ" };
   }
-  if (!(await approveTool(name, tool, args, ctx?.conv))) return { error: "Người dùng không cho phép dùng công cụ này. Đừng thử lại cách khác để gửi dữ liệu ra ngoài." };
+  if (ctx?.depth && MAIN_ONLY.has(name)) return { error: "Subagent không được dùng công cụ " + name };
+  if (!(await approveTool(name, tool, args, ctx?.conv, ctx?.agentTitle))) return { error: "Người dùng không cho phép dùng công cụ này. Đừng thử lại cách khác để gửi dữ liệu ra ngoài." };
   try {
     return await tool.run(args, ctx);
   } catch (e) {
