@@ -64,6 +64,11 @@ export async function mockApi(page, log = []) {
     const done = (stop, out) => ev("message_delta", { delta: { stop_reason: stop }, usage: { output_tokens: out } }) + ev("message_stop", {});
     if (!body.stream) return r.fulfill({ json: { content: [{ type: "text", text: "Tiêu đề Claude" }], stop_reason: "end_turn", usage: { input_tokens: 5, output_tokens: 3 } } });
     let out = ev("message_start", { message: { usage: { input_tokens: 30 } } });
+    if (/CUT/.test(text)) { // cut off in the middle of a tool call: no message_stop
+      out += ev("content_block_start", { index: 0, content_block: { type: "tool_use", id: "toolu_x", name: "calculator", input: {} } })
+        + ev("content_block_delta", { index: 0, delta: { type: "input_json_delta", partial_json: '{"expres' } });
+      return r.fulfill({ headers: { "content-type": "text/event-stream" }, body: out });
+    }
     if (/CALC/.test(text) && !body.messages.some((m) => Array.isArray(m.content) && m.content.some((b) => b.type === "tool_result"))) {
       out += ev("content_block_start", { index: 0, content_block: { type: "text", text: "" } }) + ev("content_block_delta", { index: 0, delta: { type: "text_delta", text: "Để tính. " } }) + ev("content_block_stop", { index: 0 })
         + ev("content_block_start", { index: 1, content_block: { type: "tool_use", id: "toolu_1", name: "calculator", input: {} } })
@@ -125,6 +130,13 @@ export async function mockApi(page, log = []) {
       const cont = msgs.at(-1).content.startsWith("Tiếp tục");
       return r.fulfill({ headers, body: sse(cont ? textChunks(" phần hai.") : textChunks("Phần một", "length")) });
     }
+    // Endings without an answer: the connection is cut, thinking eats every token, a content filter.
+    if (msgs.some((m) => m.role === "user" && typeof m.content === "string" && m.content.includes("CUT"))) {
+      if (String(msgs.at(-1).content).startsWith("Tiếp tục")) return r.fulfill({ headers, body: sse(textChunks(" và phần còn lại.")) });
+      return r.fulfill({ headers, body: ["<think>đang ng", "hĩ rất lâu"].map((c) => `data: ${JSON.stringify({ choices: [{ delta: { content: c } }] })}\n\n`).join("") });
+    }
+    if (text.includes("THINKONLY")) return r.fulfill({ headers, body: sse([{ choices: [{ delta: { reasoning_content: "suy nghĩ mãi" } }] }, { choices: [{ delta: {}, finish_reason: "length" }] }]) });
+    if (text.includes("FILTER")) return r.fulfill({ headers, body: sse([{ choices: [{ delta: {}, finish_reason: "content_filter" }] }]) });
     if (text.startsWith("ECHO:")) return r.fulfill({ headers, body: sse(textChunks(text.slice(5))) });
     if (text.includes("MERMAID")) return r.fulfill({ headers, body: sse(textChunks("Sơ đồ:\n\n```mermaid\ngraph TD; A-->B\n```\n")) });
     const answer = `<think>suy nghĩ</think>Trả lời từ **${body.model}** (${msgs.length} msg). Công thức $E=mc^2$.\n\n\`\`\`python\nprint("hi")\n\`\`\``;

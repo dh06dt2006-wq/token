@@ -193,11 +193,12 @@ export function fillAssistant(node, msg, streaming) {
   if (msg.images?.length) html += `<div class="gen-imgs">${msg.images.map((u) => (/^data:image\//.test(u) ? `<a href="${escapeHtml(u)}" target="_blank"><img src="${escapeHtml(u)}" alt="Ảnh được tạo"></a>` : `<a class="ext-img" href="${escapeHtml(u)}" target="_blank" rel="noopener noreferrer">🖼 Mở ảnh được tạo</a>`)).join("")}</div>`;
   if (msg.outFiles?.length) html += `<div class="out-files">${msg.outFiles.map((f, i) => `<a class="out-file" href="${escapeHtml(f.dataUrl)}" download="${escapeHtml(f.name)}" data-i="${i}">${ICON.file}<span><b>${escapeHtml(f.name)}</b><small>${fmtNum(Math.ceil(f.size / 1024))} KB${f.savedTo ? " · đã lưu vào " + escapeHtml(f.savedTo) : ""}</small></span>${ICON.arrowDown}</a>`).join("")}</div>`;
   if (msg.sources?.length) html += `<div class="sources"><b>Nguồn</b>${msg.sources.map((s) => `<a href="${escapeHtml(s.url)}" target="_blank" rel="noopener"><span>${s.n}</span>${escapeHtml(s.title || s.url)}</a>`).join("")}</div>`;
+  if (msg.notice && !streaming && !msg.error) html += `<div class="notice" role="status">${escapeHtml(msg.notice)}</div>`;
   if (msg.error) html += `<div class="err">${escapeHtml(msg.error)}</div>`;
   if (msg.stopped && !streaming) html += `<div class="muted small">⏹ Đã dừng</div>`;
   content.innerHTML = html;
   content.classList.toggle("cursor", !!streaming);
-  if (!streaming && msg.finish === "length" && !state.controller) {
+  if (!streaming && ["length", "interrupted", "tool_limit"].includes(msg.finish) && !state.controller) {
     content.append(el("button", { class: "btn small continue", text: "Tiếp tục ▸", onclick: () => continueNode(state.current, msg) }));
   }
   const tb = content.querySelector(".think-body");
@@ -280,6 +281,7 @@ async function continueNode(conv, n) {
   const messages = [...buildMessages(conv, n), { role: "user", content: "Tiếp tục chính xác từ chỗ bạn vừa dừng. Không lặp lại phần đã viết, không thêm lời dẫn." }];
   delete n.finish;
   delete n.error;
+  delete n.notice;
   try {
     await generate({ messages, model: n.model || settings.model, node: n, signal: controller.signal, onUpdate: () => schedulePaint(n), useTools: false, joiner: "" });
   } catch (e) {
@@ -354,7 +356,7 @@ export async function runAssistant(conv, userNode, models = [settings.model], { 
   if (conv === state.current) {
     renderMessages();
     scrollToBottom();
-    haptic(nodes[0].error ? "error" : "success");
+    haptic(nodes[0].error || nodes[0].notice ? "error" : "success");
   }
   emit("convs-change");
   if (conv.titleAuto && !nodes[0].error) autoTitle(conv, userNode, nodes[0]);

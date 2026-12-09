@@ -1,5 +1,8 @@
 import Foundation
 import WebKit
+#if os(iOS)
+import UIKit
+#endif
 
 enum AppScheme {
     static let name = "fptchat"
@@ -24,6 +27,25 @@ final class AppSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionDataDelega
     private var stashedBodies: [String: Data] = [:]
     /// Proxy tasks whose response headers were already sent to the page.
     private var answered: Set<Int> = []
+    #if os(iOS)
+    /// Extra run time asked from iOS per proxy request, so an answer that is still streaming is not
+    /// cut off the moment the user locks the phone or switches apps.
+    private var backgroundTasks: [Int: UIBackgroundTaskIdentifier] = [:]
+    #endif
+
+    private func keepAlive(_ id: Int) {
+        #if os(iOS)
+        backgroundTasks[id] = UIApplication.shared.beginBackgroundTask(withName: "luna.stream") { [weak self] in
+            self?.release(id) // time is up: iOS will suspend us; the page then reports the cut connection
+        }
+        #endif
+    }
+
+    private func release(_ id: Int) {
+        #if os(iOS)
+        if let bg = backgroundTasks.removeValue(forKey: id), bg != .invalid { UIApplication.shared.endBackgroundTask(bg) }
+        #endif
+    }
 
     /// Request bodies are handed over by JS via a script message first, because WebKit does
     /// not reliably pass fetch() bodies to custom-scheme handlers.
@@ -51,6 +73,7 @@ final class AppSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionDataDelega
         if let task = sessionTaskFor.removeValue(forKey: ObjectIdentifier(urlSchemeTask)) {
             schemeTaskFor.removeValue(forKey: task.taskIdentifier)
             answered.remove(task.taskIdentifier)
+            release(task.taskIdentifier)
             task.cancel()
         }
     }
@@ -122,6 +145,7 @@ final class AppSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionDataDelega
         let dataTask = session.dataTask(with: req)
         sessionTaskFor[ObjectIdentifier(task)] = dataTask
         schemeTaskFor[dataTask.taskIdentifier] = task
+        keepAlive(dataTask.taskIdentifier)
         dataTask.resume()
     }
 
@@ -151,6 +175,7 @@ final class AppSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionDataDelega
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        release(task.taskIdentifier)
         guard let schemeTask = schemeTaskFor.removeValue(forKey: task.taskIdentifier) else { return }
         sessionTaskFor.removeValue(forKey: ObjectIdentifier(schemeTask))
         let hadAnswer = answered.remove(task.taskIdentifier) != nil

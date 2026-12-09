@@ -68,13 +68,13 @@ export function fromAnthropic(j, t0) {
 }
 
 /** Reads a Messages API SSE stream into `out`, calling onUpdate as text arrives. */
-export async function readAnthropicStream(res, out, t0, onUpdate) {
-  const reader = res.body.getReader();
+export async function readAnthropicStream(res, out, t0, onUpdate, read) {
+  if (!read) { const reader = res.body.getReader(); read = () => reader.read(); }
   const dec = new TextDecoder();
   const slots = {}; // content block index -> tool call
-  let buf = "", usage = {};
+  let buf = "", usage = {}, ended = false;
   for (;;) {
-    const { value, done } = await reader.read();
+    const { value, done } = await read();
     if (done) break;
     buf += dec.decode(value, { stream: true });
     let nl;
@@ -85,6 +85,7 @@ export async function readAnthropicStream(res, out, t0, onUpdate) {
       let ev;
       try { ev = JSON.parse(line.slice(5).trim()); } catch { continue; }
       if (ev.type === "error") throw Object.assign(new Error(ev.error?.message || "Lỗi từ Claude"), { status: 500 });
+      if (ev.type === "message_stop") ended = true;
       if (ev.type === "message_start") usage = { ...usage, ...(ev.message?.usage || {}) };
       else if (ev.type === "content_block_start" && ev.content_block?.type === "tool_use") {
         const tc = { id: ev.content_block.id, type: "function", function: { name: ev.content_block.name, arguments: "" } };
@@ -97,12 +98,13 @@ export async function readAnthropicStream(res, out, t0, onUpdate) {
         else if (d.type === "input_json_delta" && slots[ev.index]) slots[ev.index].function.arguments += d.partial_json;
         if (out.firstTokenMs == null && (d.text || d.thinking)) out.firstTokenMs = performance.now() - t0;
       } else if (ev.type === "message_delta") {
-        if (ev.delta?.stop_reason) out.finish = FINISH[ev.delta.stop_reason] || ev.delta.stop_reason;
+        if (ev.delta?.stop_reason) { out.finish = FINISH[ev.delta.stop_reason] || ev.delta.stop_reason; ended = true; }
         usage = { ...usage, ...(ev.usage || {}) };
       }
       onUpdate?.(out);
     }
   }
+  if (!ended) out.finish = "interrupted"; // closed before message_stop
   for (const tc of out.toolCalls) if (!tc.function.arguments) tc.function.arguments = "{}";
   out.usage = usageOf(usage);
   if (out.finish === "refusal") { out.content += REFUSED; onUpdate?.(out); }

@@ -13,6 +13,25 @@ import { findWorkspace, workspacePrompt } from "./features/workspace.js";
 
 const MAX_TOOL_ROUNDS = 6;
 
+/** Why an answer ended early or empty, in words for the user (null when it ended normally). */
+export function endNotice(node, ctx = {}) {
+  const { thinkingOpen, answer } = splitThinking(node.content);
+  const empty = !answer.trim() && !(ctx.images?.length || node.images?.length) && !(ctx.outFiles?.length || node.outFiles?.length);
+  switch (node.finish) {
+    case "interrupted":
+      return "⚠️ Kết nối bị ngắt trước khi trả lời xong" + (thinkingOpen || empty ? " (model vẫn đang suy nghĩ)" : "") +
+        ": máy chủ hoặc mạng đã đóng kết nối. Trên iPhone, việc khoá màn hình hoặc chuyển sang app khác khi đang chờ cũng gây ra lỗi này. Bấm Tiếp tục hoặc Tạo lại.";
+    case "length":
+      return empty ? "⚠️ Model đã dùng hết giới hạn token cho phần suy nghĩ nên chưa kịp trả lời. Bấm Tiếp tục, hoặc tăng/để trống “Số token tối đa” trong Cài đặt." : null;
+    case "content_filter":
+      return "⚠️ Nhà cung cấp AI đã chặn câu trả lời này (bộ lọc nội dung). Thử diễn đạt lại câu hỏi hoặc dùng model khác.";
+    case "tool_limit":
+      return `⚠️ Model đã dùng tối đa ${MAX_TOOL_ROUNDS} lượt công cụ mà chưa trả lời xong. Bấm Tiếp tục để model tổng hợp kết quả.`;
+    default:
+      return empty && node.finish !== "refusal" ? "⚠️ Model không trả về nội dung nào. Thử Tạo lại hoặc chọn model khác." : null;
+  }
+}
+
 export function splitThinking(text) {
   const m = (text || "").match(/^\s*<think>([\s\S]*?)(<\/think>|$)/);
   if (!m) return { think: "", answer: text || "", thinkingOpen: false };
@@ -66,6 +85,7 @@ export async function generate({ messages, model, node, signal, onUpdate, useToo
   let tools = toolsOk ? toolSchemas(opts) : null;
   const ctx = { sources: node.sources || [], images: node.images || [], outFiles: node.outFiles || [], signal, ...opts };
   node.steps ||= [];
+  delete node.notice;
   const convo = [...messages];
   const t0 = performance.now();
   let prefix = node.content ? node.content + joiner : "";
@@ -98,7 +118,15 @@ export async function generate({ messages, model, node, signal, onUpdate, useToo
     node.usage = r.usage ? { ...r.usage, completion_tokens: tokens || r.usage.completion_tokens } : node.usage;
     node.finish = r.finish;
 
-    if (!r.toolCalls.length || !tools || round === MAX_TOOL_ROUNDS) break;
+    // Never run tools from a cut-off stream: their arguments may be half-written.
+    if (r.finish === "interrupted") {
+      if (splitThinking(node.content).thinkingOpen) node.content += "\n</think>\n"; // "Tiếp tục" then writes the answer, not more thinking
+      break;
+    }
+    if (!r.toolCalls.length || !tools || round === MAX_TOOL_ROUNDS) {
+      if (r.toolCalls.length && tools) node.finish = "tool_limit";
+      break;
+    }
 
     if (tools) setCap(model, "tools", true);
     convo.push({ role: "assistant", content: r.content || null, tool_calls: r.toolCalls.map((tc, i) => ({ ...tc, id: tc.id || `call_${round}_${i}` })) });
@@ -119,6 +147,8 @@ export async function generate({ messages, model, node, signal, onUpdate, useToo
     reasoningPrefix = node.reasoning || "";
   }
   node.ms = Math.round(performance.now() - t0);
+  const notice = endNotice(node, ctx);
+  if (notice) node.notice = notice;
   if (!ctx.sources.length) delete node.sources;
   if (!ctx.images.length) delete node.images;
   if (!ctx.outFiles.length) delete node.outFiles;

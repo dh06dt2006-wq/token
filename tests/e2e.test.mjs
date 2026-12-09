@@ -672,3 +672,56 @@ test("network failure: a clear message instead of a bare 'Load failed'", () => w
   assert.match(t, /CORS/);
   assert.match(t, /app Luna/);
 }));
+
+test("cut-off answers say so and can be continued; empty endings are explained", () => withApp({}, async ({ page, log }) => {
+  await sendMessage(page, "CUT câu hỏi dài");
+  const last = page.locator(".msg.assistant").last();
+  await last.locator(".notice").waitFor();
+  assert.match(await last.locator(".notice").innerText(), /Kết nối bị ngắt trước khi trả lời xong \(model vẫn đang suy nghĩ\)/);
+  assert.match(await last.locator(".thinking").innerText(), /Đã suy nghĩ/, "kept what arrived");
+  await last.locator("button:has-text('Tiếp tục ▸')").click();
+  await page.waitForFunction(() => /và phần còn lại/.test(document.querySelector(".msg.assistant:last-child .content")?.innerText || ""));
+  assert.equal(await last.locator(".notice").count(), 0, "notice gone after continuing");
+  assert.equal(await last.locator(".thinking").count(), 1, "the continuation is the answer, not more thinking");
+
+  await page.click("#newChat");
+  await sendMessage(page, "THINKONLY");
+  await page.locator(".msg.assistant .notice").waitFor();
+  assert.match(await page.locator(".msg.assistant .notice").innerText(), /hết giới hạn token cho phần suy nghĩ/);
+  assert.equal(await page.locator(".msg.assistant button:has-text('Tiếp tục ▸')").count(), 1);
+
+  await page.click("#newChat");
+  await sendMessage(page, "FILTER");
+  await page.locator(".msg.assistant .notice").waitFor();
+  assert.match(await page.locator(".msg.assistant .notice").innerText(), /bộ lọc nội dung/);
+  assert.ok(log.length > 0);
+}));
+
+test("a stream that breaks mid-way reports a dropped connection, not a bare 'Load failed'", () => withApp({}, async ({ page }) => {
+  const msg = await page.evaluate(async () => {
+    const { complete } = await import("/js/api.js");
+    const real = window.fetch;
+    window.fetch = async () => {
+      let n = 0;
+      const body = new ReadableStream({ pull(c) { if (n++ === 0) c.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"Xin"}}]}\n\n')); else c.error(new TypeError("Load failed")); } });
+      return new Response(body, { headers: { "content-type": "text/event-stream" } });
+    };
+    try { await complete({ model: "model-a", messages: [{ role: "user", content: "x" }] }); return "no error"; } catch (e) { return e.message; } finally { window.fetch = real; }
+  });
+  assert.match(msg, /Mất kết nối giữa chừng với FPT AI Marketplace \(Load failed\)/);
+}));
+
+test("Claude: a stream cut during a tool call runs no tool and says so", () => withApp({}, async ({ page, log }) => {
+  await page.evaluate(async () => {
+    const { settings, saveSettings } = await import("/js/state.js");
+    settings.providers = [{ id: "p_cl1", name: "Anthropic Claude", preset: "anthropic", baseUrl: "https://api.anthropic.com/v1", kind: "anthropic", enabled: true }];
+    settings.providerKeys = { p_cl1: "sk-ant" };
+    settings.model = "p_cl1:claude-test-1";
+    saveSettings();
+  });
+  await sendMessage(page, "CUT tính 6*7");
+  await page.locator(".msg.assistant .notice").waitFor();
+  assert.match(await page.locator(".msg.assistant .notice").innerText(), /Kết nối bị ngắt/);
+  assert.equal(await page.locator(".msg.assistant .step").count(), 0, "the half-written tool call did not run");
+  assert.equal(log.filter((x) => x.claude === "messages" && x.body.stream).length, 1, "no follow-up turn");
+}));

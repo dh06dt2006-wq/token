@@ -46,6 +46,21 @@ function explain(e, source) {
   return new NetworkError(msg);
 }
 
+/** A stream reader whose failures say "the connection dropped mid-answer" instead of a bare "Load failed". */
+function streamReader(res, source) {
+  const reader = res.body.getReader();
+  return async () => {
+    try {
+      return await reader.read();
+    } catch (e) {
+      if (e?.name === "AbortError") throw e;
+      const why = e?.message || "Load failed";
+      throw new NetworkError(`Mất kết nối giữa chừng với ${source.name} (${why}). Phần đã nhận được giữ lại — bấm Tiếp tục hoặc Tạo lại.` +
+        (PLATFORM === "ios" ? " Trên iPhone, giữ Luna mở trong lúc chờ: khoá màn hình hoặc chuyển app có thể làm ngắt kết nối." : ""));
+    }
+  };
+}
+
 /** fetch() to a source, with its auth headers. */
 export async function sourceFetch(source, path, opts = {}) {
   const { url, headers } = endpoint(source, path);
@@ -108,7 +123,7 @@ export async function complete({ model, messages, tools, stream = true, signal, 
     const res = await ensureOk(await sourceFetch(source, "/messages", { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body), signal }));
     const sse = (res.headers.get("content-type") || "").includes("event-stream") && res.body;
     const out = sse
-      ? await readAnthropicStream(res, { content: "", reasoning: "", toolCalls: [], finish: null, usage: null, firstTokenMs: null }, t0, onUpdate)
+      ? await readAnthropicStream(res, { content: "", reasoning: "", toolCalls: [], finish: null, usage: null, firstTokenMs: null }, t0, onUpdate, streamReader(res, source))
       : fromAnthropic(await res.json(), t0);
     if (!sse) onUpdate?.(out);
     recordUsage(model, out.usage, { messages, content: out.content + out.reasoning });
@@ -142,11 +157,11 @@ export async function complete({ model, messages, tools, stream = true, signal, 
     return out;
   }
 
-  const reader = res.body.getReader();
+  const read = streamReader(res, source);
   const dec = new TextDecoder();
-  let buf = "";
+  let buf = "", ended = false;
   outer: while (true) {
-    const { value, done } = await reader.read();
+    const { value, done } = await read();
     if (done) break;
     buf += dec.decode(value, { stream: true });
     let nl;
@@ -155,7 +170,7 @@ export async function complete({ model, messages, tools, stream = true, signal, 
       buf = buf.slice(nl + 1);
       if (!line.startsWith("data:")) continue;
       const payload = line.slice(5).trim();
-      if (payload === "[DONE]") break outer;
+      if (payload === "[DONE]") { ended = true; break outer; }
       let j;
       try {
         j = JSON.parse(payload);
@@ -174,12 +189,14 @@ export async function complete({ model, messages, tools, stream = true, signal, 
         if (tc.function?.name) slot.function.name += tc.function.name;
         if (tc.function?.arguments) slot.function.arguments += tc.function.arguments;
       }
-      if (choice.finish_reason) out.finish = choice.finish_reason;
+      if (choice.finish_reason) { out.finish = choice.finish_reason; ended = true; }
       if (j.usage) out.usage = j.usage;
       if (out.firstTokenMs == null && (d.content || d.reasoning_content || d.reasoning)) out.firstTokenMs = performance.now() - t0;
       onUpdate?.(out);
     }
   }
+  // The connection closed without [DONE] or a finish reason: the server or the network cut it.
+  if (!ended) out.finish = "interrupted";
   out.toolCalls = out.toolCalls.filter(Boolean);
   recordUsage(model, out.usage, { messages, content: out.content + out.reasoning + JSON.stringify(out.toolCalls) });
   return out;
