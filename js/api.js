@@ -227,9 +227,20 @@ export async function transcribe(blob) {
  * Model keys from every source (main source first). Sources that fail are reported in
  * state.modelErrors; this throws only when all of them fail.
  */
-export async function refreshModels() {
+let refreshSeq = 0, latestRefresh = null;
+/** Lists the models of every ready source. Overlapping calls all get the newest call's result. */
+export function refreshModels() {
+  const seq = ++refreshSeq;
+  const p = doRefresh(seq);
+  latestRefresh = p;
+  const follow = () => (seq === refreshSeq ? p : latestRefresh);
+  return p.then(follow, (e) => (seq === refreshSeq ? Promise.reject(e) : latestRefresh));
+}
+
+async function doRefresh(seq) {
   const list = sources().filter((s) => s.main ? (s.key || REMOTE) : (s.key || !needsKey(s)));
   const results = await Promise.allSettled(list.map((s) => listModels(s)));
+  if (seq !== refreshSeq) return []; // a newer refresh (sources changed meanwhile) owns the result
   const keys = [];
   state.modelErrors = {};
   results.forEach((r, i) => {

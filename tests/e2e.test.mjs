@@ -613,14 +613,14 @@ test("sources: add an OpenAI-compatible source and Claude, models grouped, chats
   await addSource("custom", "https://llm.example.test/v1", "sk-two");
   await addSource("anthropic", "", "sk-ant");
   await page.waitForFunction(() => document.querySelectorAll(".source-list .list-row").length === 3);
-  await page.waitForFunction(async () => (await import("/js/state.js")).state.models.some((m) => m.endsWith(":claude-test-1")));
+  for (let i = 0; i < 50 && !(await page.evaluate(async () => (await import("/js/state.js")).state.models.some((m) => m.endsWith(":claude-test-1")))); i++) await page.waitForTimeout(100);
   const st = await page.evaluate(async () => { const { settings, state } = await import("/js/state.js"); return { providers: settings.providers, keys: settings.providerKeys, models: state.models }; });
   assert.equal(st.providers.length, 2);
   assert.deepEqual(st.providers.map((p) => p.kind), ["openai", "anthropic"]);
   const [two, claude] = st.providers;
   assert.equal(st.keys[two.id], "sk-two");
   assert.ok(st.models.includes(`${two.id}:other-2`), "'models/' prefix stripped, source-prefixed key");
-  assert.ok(st.models.includes(`${claude.id}:claude-test-1`));
+  assert.ok(st.models.includes(`${claude.id}:claude-test-1`), JSON.stringify(st.models));
   assert.ok(st.models.includes("model-a"), "main source still listed");
   assert.equal(log.find((x) => x.claude === "models").key, "sk-ant");
   await page.keyboard.press("Escape");
