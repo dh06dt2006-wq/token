@@ -47,6 +47,7 @@ export function openSettings() {
   const tavily = secretInput(settings.tavilyKey, "tvly-…");
   const ghToken = secretInput(settings.githubToken, "github_pat_…");
   const ghOut = el("small", { class: "muted", role: "status" });
+  const toolRounds = el("input", { class: "field", type: "number", min: 5, max: 50, value: settings.toolRounds ?? 20 });
   const subMax = el("input", { class: "field", type: "number", min: 1, max: 6, value: settings.subagentMax ?? 3 });
   const subModel = el("input", { class: "field mono", placeholder: "(model đang chat)", value: settings.subagentModel || "", spellcheck: false, autocomplete: "off" });
   const voiceLang = el("select", { class: "field" },
@@ -66,6 +67,7 @@ export function openSettings() {
     settings.titleModel = titleModel.value.trim();
     settings.tavilyKey = tavily.secret();
     settings.githubToken = ghToken.secret();
+    settings.toolRounds = Math.min(50, Math.max(5, Number(toolRounds.value) || 20));
     settings.subagentMax = Math.min(6, Math.max(1, Number(subMax.value) || 3));
     settings.subagentModel = subModel.value.trim();
     settings.voiceLang = voiceLang.value;
@@ -139,6 +141,7 @@ export function openSettings() {
       check("Cho phép AI dùng công cụ (máy tính, ngày giờ, tìm kiếm, đọc web, ghi nhớ, lên lịch…) nếu model hỗ trợ", "toolsOn"),
       check("Cho phép AI chia việc lớn cho nhiều subagent chạy song song", "subagentsOn"),
       el("div", { class: "row wrap" },
+        field("Số lượt dùng công cụ tối đa cho mỗi câu trả lời", toolRounds, "5–50 (mặc định 20). Hết lượt, Luna yêu cầu model trả lời luôn từ những gì đã tìm được."),
         field("Số subagent chạy cùng lúc", subMax, "1–6. Nhiều hơn thì nhanh hơn nhưng tốn token và dễ chạm giới hạn tốc độ của API."),
         field("Model cho subagent", subModel, "Để trống = dùng model đang chat. Có thể chọn model rẻ/nhanh hơn.")),
       el("div", { class: "row wrap" },

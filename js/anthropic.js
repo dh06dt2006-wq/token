@@ -11,7 +11,7 @@ function imageBlock(url) {
 }
 
 /** OpenAI chat messages + tools -> a Messages API request body. */
-export function toAnthropic({ model, messages, tools, stream, maxTokens }) {
+export function toAnthropic({ model, messages, tools, toolChoice, stream, maxTokens }) {
   const system = messages.filter((m) => m.role === "system").map((m) => (typeof m.content === "string" ? m.content : "")).filter(Boolean).join("\n\n");
   const out = [];
   const push = (role, blocks) => {
@@ -39,6 +39,7 @@ export function toAnthropic({ model, messages, tools, stream, maxTokens }) {
   const body = { model, max_tokens: Number(maxTokens) || (/^claude-3/.test(model) ? 4096 : 16000), messages: out, stream: !!stream };
   if (system) body.system = system;
   if (tools?.length) body.tools = tools.map((t) => ({ name: t.function.name, description: t.function.description || "", input_schema: t.function.parameters || { type: "object", properties: {} } }));
+  if (tools?.length && toolChoice) body.tool_choice = { type: toolChoice === "required" ? "any" : toolChoice };
   const headers = {};
   if (FALLBACK_MODELS.test(model)) {
     body.fallbacks = "default";

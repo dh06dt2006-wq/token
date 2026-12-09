@@ -24,6 +24,7 @@ export const settings = Object.assign(
     memoryOn: true,
     toolsOn: true,
     subagentsOn: true, // the model may hand independent pieces of work to parallel subagents
+    toolRounds: 20, // tool-calling rounds per answer before the model must answer (5–50)
     subagentMax: 3, // how many run at the same time (1–6)
     subagentModel: "", // model for subagents ("" = the chat's model)
     tavilyKey: "",

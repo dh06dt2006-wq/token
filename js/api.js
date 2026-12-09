@@ -111,7 +111,7 @@ export async function listModels(source = sources()[0]) {
  * One chat completion. Streams by default and calls onUpdate(result) as tokens arrive.
  * Resolves to { content, reasoning, toolCalls, finish, usage, firstTokenMs }.
  */
-export async function complete({ model, messages, tools, stream = true, signal, onUpdate, maxTokens, temperature }) {
+export async function complete({ model, messages, tools, toolChoice, stream = true, signal, onUpdate, maxTokens, temperature }) {
   // Last line of defence for the model list and the usage limit, whatever path got here.
   assertAllowed(model);
   checkQuota();
@@ -119,7 +119,7 @@ export async function complete({ model, messages, tools, stream = true, signal, 
   const mt = maxTokens ?? settings.maxTokens;
   const t0 = performance.now();
   if (source.kind === "anthropic") {
-    const { body, headers } = toAnthropic({ model: id, messages, tools, stream, maxTokens: mt });
+    const { body, headers } = toAnthropic({ model: id, messages, tools, toolChoice, stream, maxTokens: mt });
     const res = await ensureOk(await sourceFetch(source, "/messages", { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body), signal }));
     const sse = (res.headers.get("content-type") || "").includes("event-stream") && res.body;
     const out = sse
@@ -132,6 +132,7 @@ export async function complete({ model, messages, tools, stream = true, signal, 
   const body = { model: id, messages, stream, temperature: Number(temperature ?? settings.temperature) };
   if (mt) body.max_tokens = Number(mt);
   if (tools?.length) body.tools = tools;
+  if (tools?.length && toolChoice) body.tool_choice = toolChoice;
   const res = await ensureOk(
     await sourceFetch(source, "/chat/completions", {
       method: "POST",

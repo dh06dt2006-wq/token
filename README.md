@@ -163,7 +163,13 @@ theo từng trường hợp:
 Nếu kết nối bị đóng trước khi model trả lời xong (máy chủ/gateway cắt khi model suy nghĩ lâu, đổi mạng, hoặc trên iPhone
 khoá màn hình / chuyển app trong lúc chờ), Luna giữ phần đã nhận, hiện thông báo **"Kết nối bị ngắt…"** và nút **Tiếp tục ▸**.
 App cũng giải thích các trường hợp kết thúc mà không có câu trả lời: hết giới hạn token cho phần suy nghĩ (tăng hoặc để trống
-"Số token tối đa"), bị bộ lọc nội dung chặn, hoặc dùng hết số lượt công cụ. Trên iPhone, app xin iOS thêm thời gian chạy nền
+"Số token tối đa") hoặc bị bộ lọc nội dung chặn.
+
+**Số lượt dùng công cụ:** mỗi câu trả lời được gọi công cụ (tìm web, đọc trang, đọc/sửa file…) tối đa 20 lượt — chỉnh ở
+Cài đặt → Công cụ (5–50; subagent tối đa 10). Hết lượt, Luna không dừng lại mà yêu cầu model trả lời ngay từ những gì đã
+tìm được (gửi `tool_choice: "none"`; máy chủ nào không hỗ trợ thì gửi lại lịch sử công cụ dạng văn bản).
+
+Trên iPhone, app xin iOS thêm thời gian chạy nền
 để câu trả lời không bị cắt ngay khi khoá máy, nhưng iOS chỉ cho một khoảng ngắn — tốt nhất giữ Luna mở khi chờ câu trả lời dài.
 
 Nút **Kiểm tra kết nối** (Cài đặt) và **Kiểm tra** (từng nguồn) cũng giải thích lỗi 401/403 (sai key, key chưa được cấp quyền)

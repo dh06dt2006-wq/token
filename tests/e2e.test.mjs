@@ -184,6 +184,25 @@ test("popups: menu items, Esc, outside click, rename, stacked sheets; never a mo
   assert.equal(await page.inputValue("#input"), "vẫn gõ được");
 }));
 
+test("tool round limit: the model is made to answer from what it has instead of stopping", () => withApp({ settings: { toolRounds: 5 } }, async ({ page, log }) => {
+  await sendMessage(page, "TOOLLOOP hôm nay ngày gì");
+  const msg = page.locator(".msg.assistant").last();
+  await msg.locator("text=Tổng hợp: đã gọi 5 lần").waitFor();
+  const reqs = log.filter((b) => b.stream && b.messages?.some((m) => typeof m.content === "string" && m.content.includes("TOOLLOOP")));
+  assert.equal(reqs.length, 7, "5 tool rounds + the round that hit the limit + the wrap-up");
+  assert.equal(reqs.at(-1).tool_choice, "none");
+  assert.match(reqs.at(-1).messages.at(-1).content, /hết số lượt công cụ/);
+  assert.equal(await msg.locator(".notice").count(), 0);
+  assert.equal(await msg.locator("button:has-text('Tiếp tục')").count(), 0);
+
+  // A server that refuses tool_choice: the same request again as plain text without tools.
+  await sendMessage(page, "TOOLLOOP NOCHOICE");
+  await page.locator(".msg.assistant").nth(1).locator("text=Tổng hợp: đã gọi 5 lần").waitFor();
+  const last = log.filter((b) => b.stream).at(-1);
+  assert.equal(last.tools, undefined);
+  assert.ok(!last.messages.some((m) => m.role === "tool"));
+}));
+
 test("slash menu inserts a saved prompt", () => withApp({}, async ({ page }) => {
   await page.click("#input");
   await page.keyboard.type("/tomt");
@@ -770,6 +789,22 @@ test("Claude: a stream cut during a tool call runs no tool and says so", () => w
   assert.match(await page.locator(".msg.assistant .notice").innerText(), /Kết nối bị ngắt/);
   assert.equal(await page.locator(".msg.assistant .step").count(), 0, "the half-written tool call did not run");
   assert.equal(log.filter((x) => x.claude === "messages" && x.body.stream).length, 1, "no follow-up turn");
+}));
+
+test("Claude: at the tool round limit tool_choice none makes it answer", () => withApp({ settings: { toolRounds: 5 } }, async ({ page, log }) => {
+  await page.evaluate(async () => {
+    const { settings, saveSettings } = await import("/js/state.js");
+    settings.providers = [{ id: "p_cl1", name: "Anthropic Claude", preset: "anthropic", baseUrl: "https://api.anthropic.com/v1", kind: "anthropic", enabled: true }];
+    settings.providerKeys = { p_cl1: "sk-ant" };
+    settings.model = "p_cl1:claude-test-1";
+    saveSettings();
+  });
+  await sendMessage(page, "TOOLLOOP");
+  await page.locator(".msg.assistant").last().locator("text=Tổng hợp Claude: đã gọi 5 lần").waitFor();
+  const reqs = log.filter((x) => x.claude === "messages" && x.body.stream);
+  assert.equal(reqs.length, 7);
+  assert.deepEqual(reqs.at(-1).body.tool_choice, { type: "none" });
+  assert.ok(reqs.at(-1).body.tools?.length, "tools still sent: the history has tool_use blocks");
 }));
 
 test("subagents: run in parallel with their own tools, failures reported, main model sums up", () => withApp({}, async ({ page, log }) => {

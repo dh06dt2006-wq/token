@@ -147,6 +147,17 @@ export async function mockApi(page, log = []) {
         + ev("content_block_delta", { index: 0, delta: { type: "input_json_delta", partial_json: '{"expres' } });
       return r.fulfill({ headers: { "content-type": "text/event-stream" }, body: out });
     }
+    const anyText = body.messages.map((m) => (typeof m.content === "string" ? m.content : m.content.map((b) => b.text || "").join(""))).join(" ");
+    if (/TOOLLOOP/.test(anyText) && body.tool_choice?.type !== "none") {
+      out += ev("content_block_start", { index: 0, content_block: { type: "tool_use", id: "toolu_l" + body.messages.length, name: "get_current_datetime", input: {} } })
+        + ev("content_block_stop", { index: 0 }) + done("tool_use", 5);
+      return r.fulfill({ headers: { "content-type": "text/event-stream" }, body: out });
+    }
+    if (/TOOLLOOP/.test(anyText)) {
+      const n = body.messages.flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((b) => b.type === "tool_result").length;
+      out += ev("content_block_start", { index: 0, content_block: { type: "text", text: "" } }) + ev("content_block_delta", { index: 0, delta: { type: "text_delta", text: `Tổng hợp Claude: đã gọi ${n} lần` } }) + ev("content_block_stop", { index: 0 }) + done("end_turn", 5);
+      return r.fulfill({ headers: { "content-type": "text/event-stream" }, body: out });
+    }
     if (/CALC/.test(text) && !body.messages.some((m) => Array.isArray(m.content) && m.content.some((b) => b.type === "tool_result"))) {
       out += ev("content_block_start", { index: 0, content_block: { type: "text", text: "" } }) + ev("content_block_delta", { index: 0, delta: { type: "text_delta", text: "Để tính. " } }) + ev("content_block_stop", { index: 0 })
         + ev("content_block_start", { index: 1, content_block: { type: "tool_use", id: "toolu_1", name: "calculator", input: {} } })
@@ -206,6 +217,19 @@ export async function mockApi(page, log = []) {
     if (sys.includes("chuyên gia nghiên cứu")) return r.fulfill({ headers: { "content-type": "text/event-stream" }, body: sse(textChunks("## Tóm tắt\n\nThị trường xe điện tăng nhanh [1], giá pin giảm [2], trạm sạc mở rộng [3].")) });
     if (text.includes("ERR")) return r.fulfill({ status: 500, json: { error: { message: "boom" } } });
     const headers = { "content-type": "text/event-stream" };
+    // A model that never stops calling tools. tool_choice "none" (or no tools at all) makes it answer.
+    if (msgs.some((m) => m.role === "user" && typeof m.content === "string" && m.content.includes("TOOLLOOP"))) {
+      const loop = msgs.findLast((m) => m.role === "user" && typeof m.content === "string" && m.content.includes("TOOLLOOP")).content;
+      if (loop.includes("NOCHOICE") && body.tool_choice) return r.fulfill({ status: 400, json: { error: { message: "tool_choice is not supported" } } });
+      if (body.tools?.length && body.tool_choice !== "none") {
+        return r.fulfill({ headers, body: sse([
+          { choices: [{ delta: { tool_calls: [{ index: 0, id: "l" + msgs.length, type: "function", function: { name: "get_current_datetime", arguments: "{}" } }] } }] },
+          { choices: [{ delta: {}, finish_reason: "tool_calls" }] },
+        ]) });
+      }
+      const n = msgs.filter((m) => m.role === "tool").length + msgs.filter((m) => typeof m.content === "string" && m.content.startsWith("Kết quả công cụ")).length;
+      return r.fulfill({ headers, body: sse(textChunks(`Tổng hợp: đã gọi ${n} lần`)) });
+    }
     const call = text.match(/CALLTOOL (\{.*\})/);
     if (call) {
       const spec = JSON.parse(call[1]);
