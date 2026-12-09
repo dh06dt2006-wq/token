@@ -180,18 +180,19 @@ Với Apple ID miễn phí, app hết hạn sau **7 ngày**, khi đó cần ký 
 
 ### Tự build bằng Xcode (cần máy Mac)
 ```bash
-brew install xcodegen
-cd apple && xcodegen generate
-open Luna.xcodeproj
+cd apple && ./setup.sh     # cài xcodegen nếu thiếu, tạo Luna.xcodeproj và mở nó
 ```
+Chạy lại `./setup.sh` sau mỗi lần `git pull` có thay đổi trong `apple/` (file .xcodeproj được sinh ra, không nằm trong git).
+Cách tay: `brew install xcodegen`, `cd apple && xcodegen generate`, `open Luna.xcodeproj`.
 - **Mac:** chọn scheme `Luna_macOS` → ⌘R.
 - **iPhone:** chọn scheme `Luna_iOS`, cắm iPhone vào, vào **Signing & Capabilities** chọn Team
   (Apple ID của bạn) cho cả `Luna_iOS` và `LunaShare`, đổi Bundle Identifier / App Group
   (`group.com.local.fptchat`, khai báo trong `project.yml` và `apple/Shared/SharedStore.swift`) nếu báo trùng → ⌘R.
 
-> **Nâng cấp từ bản "FPT Chat"** (nếu app trên máy vẫn hiện tên/logo cũ):
-> 1. `git pull`, rồi `cd apple && xcodegen generate` — lệnh này tạo **`Luna.xcodeproj`** mới.
-> 2. Đóng Xcode, xoá `apple/FPTChat.xcodeproj` cũ (đừng mở nó nữa), mở `Luna.xcodeproj`.
+> **Nâng cấp từ bản "FPT Chat"** (app vẫn hiện tên/logo cũ, hoặc lỗi
+> *Build input file cannot be found: …/FPTChatApp.swift* — nghĩa là bạn đang mở project cũ):
+> 1. `git pull`, rồi `cd apple && ./setup.sh` — script xoá `FPTChat.xcodeproj` cũ, tạo **`Luna.xcodeproj`** và mở nó.
+> 2. Từ nay chỉ mở `Luna.xcodeproj`.
 > 3. **Product → Clean Build Folder** (⇧⌘K). Chọn lại Team cho `Luna_iOS` và `LunaShare` (target đã đổi tên).
 > 4. Build lên iPhone: **cài đè, không xoá app cũ** — cùng bundle id nên giữ nguyên lịch sử chat và API key
 >    (xoá app sẽ mất dữ liệu). Nếu icon trên màn hình chính chưa đổi, khởi động lại iPhone.
