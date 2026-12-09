@@ -93,25 +93,93 @@ export function download(filename, text, mime = "text/plain") {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
+// Open sheets, bottom to top. They are NOT opened with showModal(): in the macOS app (WKWebView)
+// a modal <dialog> could leave the whole page frozen — no click, not even Esc, worked until the
+// app was restarted. A plain open <dialog> over our own backdrop behaves the same everywhere.
+const sheets = [];
+const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function onSheetKey(e) {
+  const top = sheets.at(-1);
+  if (!top) return;
+  if (e.key === "Escape") {
+    e.preventDefault();
+    e.stopPropagation();
+    top.close();
+  } else if (e.key === "Tab") {
+    // Keep keyboard focus inside the top sheet.
+    const f = [...top.querySelectorAll(FOCUSABLE)].filter((x) => x.offsetParent !== null || x === document.activeElement);
+    if (!f.length) return;
+    const first = f[0], last = f.at(-1);
+    if (!top.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+    else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+}
+
 /** Bottom sheet (mobile) / centered dialog (desktop) built on <dialog>. Returns the dialog. */
 export function openSheet(title, body, { onClose, wide } = {}) {
-  const d = el("dialog", { class: "sheet" + (wide ? " wide" : "") },
+  const d = el("dialog", { class: "sheet" + (wide ? " wide" : ""), "aria-modal": "true", "aria-label": title },
     el("div", { class: "sheet-grip" }),
     el("div", { class: "sheet-head" },
       el("h2", { text: title }),
-      el("button", { class: "icon-btn", "aria-label": "Đóng", html: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>', onclick: () => d.close() })),
+      el("button", { class: "icon-btn", type: "button", "aria-label": "Đóng", html: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>', onclick: () => d.close() })),
     body);
-  d.addEventListener("click", (e) => {
-    if (e.target !== d) return;
-    const r = d.getBoundingClientRect();
-    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close();
+  const backdrop = el("div", { class: "sheet-backdrop", onclick: () => d.close() });
+  const z = 1000 + sheets.length * 2;
+  backdrop.style.zIndex = z;
+  d.style.zIndex = z + 1;
+  const returnFocus = document.activeElement;
+
+  // <form method="dialog">: close the sheet ourselves instead of relying on the browser's form
+  // submission (WebKit may refuse it under the page's CSP form-action 'none'). Runs after the
+  // form's own submit handlers; one that called preventDefault() keeps the sheet open.
+  d.addEventListener("submit", (e) => {
+    const form = e.target;
+    if (form?.getAttribute?.("method")?.toLowerCase() !== "dialog") return;
+    const keepOpen = e.defaultPrevented;
+    e.preventDefault();
+    if (!keepOpen && d.open) d.close(e.submitter?.value ?? "");
   });
+  // Tidy up as soon as close() is called (the "close" event only comes a task later), so a sheet
+  // opened right after this one closing is already the top one.
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    const i = sheets.indexOf(d);
+    if (i >= 0) sheets.splice(i, 1);
+    if (!sheets.length) {
+      document.removeEventListener("keydown", onSheetKey, true);
+      $("#app")?.removeAttribute("aria-hidden");
+    }
+    backdrop.remove();
+    // Give focus back only if it was in this sheet (or got lost), never take it from a newer one.
+    const a = document.activeElement;
+    if (!a || a === document.body || d.contains(a)) {
+      const top = sheets.at(-1);
+      if (top) top.focus?.({ preventScroll: true });
+      else if (returnFocus?.isConnected) returnFocus.focus?.({ preventScroll: true });
+    }
+  };
+  const nativeClose = d.close.bind(d);
+  d.close = (value) => { if (!d.open) return; cleanup(); nativeClose(value); };
   d.addEventListener("close", () => {
-    onClose?.();
+    cleanup();
     d.remove();
+    onClose?.();
   });
-  document.body.append(d);
-  d.showModal();
+
+  if (!sheets.length) {
+    document.addEventListener("keydown", onSheetKey, true);
+    $("#app")?.setAttribute("aria-hidden", "true");
+  }
+  sheets.push(d);
+  document.body.append(backdrop, d);
+  d.show();
+  // Same first focus a modal dialog would get: the first focusable control (often the ✕).
+  const first = [...d.querySelectorAll("[autofocus]"), ...d.querySelectorAll(FOCUSABLE)][0];
+  (first || d).focus?.({ preventScroll: true });
   return d;
 }
 
@@ -121,9 +189,14 @@ export function actionMenu(title, items) {
   const d = openSheet(title, list);
   for (const it of items.filter(Boolean)) {
     list.append(el("button", {
+      type: "button",
       class: "menu-item" + (it.danger ? " danger" : "") + (it.checked ? " checked" : ""),
       html: (it.icon || "") + `<span>${escapeAttr(it.label)}</span>`,
-      onclick: () => { d.close(); it.onClick(); },
+      onclick: async () => {
+        d.close();
+        try { await it.onClick(); }
+        catch (e) { console.error(e); toast("Lỗi: " + (e?.message || e)); }
+      },
     }));
   }
   return d;

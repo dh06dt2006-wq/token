@@ -138,6 +138,52 @@ test("memory via /nho and style reach the system prompt", () => withApp({}, asyn
   assert.match(sys, /ngắn gọn/i);
 }));
 
+test("popups: menu items, Esc, outside click, rename, stacked sheets; never a modal dialog", () => withApp({}, async ({ page }) => {
+  await sendMessage(page, "Xin chào");
+  await page.waitForFunction(() => document.querySelector(".conv.active a")?.textContent.includes("Tiêu đề thử nghiệm"));
+  const open = () => page.locator("dialog[open]").count();
+  // Esc and a click outside close a menu
+  await page.click("#styleBtn");
+  assert.equal(await open(), 1);
+  assert.equal(await page.evaluate(() => document.querySelectorAll("dialog:modal").length), 0, "sheets are not modal dialogs");
+  await page.keyboard.press("Escape");
+  assert.equal(await open(), 0);
+  await page.click("#styleBtn");
+  await page.mouse.click(5, 5);
+  assert.equal(await open(), 0);
+  assert.equal(await page.locator(".sheet-backdrop").count(), 0, "backdrop removed");
+  // a menu item runs and closes the menu
+  await page.click("#styleBtn");
+  await page.click("dialog .menu-item:has-text('Ngắn gọn')");
+  assert.equal(await open(), 0);
+  await page.click("#styleBtn");
+  assert.equal(await page.locator("dialog .menu-item.checked").innerText(), "Ngắn gọn");
+  await page.click("dialog .sheet-head .icon-btn");
+  // message menu → copy as Markdown
+  await page.locator(".msg.assistant").last().hover();
+  await page.click(".msg.assistant >> nth=-1 >> button[aria-label='Thêm']");
+  await page.click("dialog .menu-item:has-text('Sao chép dạng Markdown')");
+  assert.equal(await open(), 0);
+  // stacked: "regenerate with another model" opens a second sheet that still works
+  await page.click(".msg.assistant >> nth=-1 >> button[aria-label='Thêm']");
+  await page.click("dialog .menu-item:has-text('Tạo lại với model khác')");
+  assert.equal(await open(), 1);
+  await page.keyboard.press("Escape");
+  assert.equal(await open(), 0);
+  // rename through the sidebar menu: Enter saves (form method=dialog) and closes
+  await page.click(".conv.active button[aria-label='Tuỳ chọn']");
+  await page.click("dialog .menu-item:has-text('Đổi tên')");
+  await page.fill("dialog input.field", "Tên mới ABC");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => [...document.querySelectorAll(".conv a")].some((a) => a.textContent.includes("Tên mới ABC")));
+  assert.equal(await open(), 0);
+  assert.equal(await page.locator("#app[aria-hidden]").count(), 0);
+  // the page is usable afterwards
+  await page.click("#newChat");
+  await page.fill("#input", "vẫn gõ được");
+  assert.equal(await page.inputValue("#input"), "vẫn gõ được");
+}));
+
 test("slash menu inserts a saved prompt", () => withApp({}, async ({ page }) => {
   await page.click("#input");
   await page.keyboard.type("/tomt");
@@ -806,7 +852,11 @@ test("GitHub workspace: connect a repo, each turn with changes is one commit on 
     const before = await page.locator(".msg.assistant").count();
     await page.fill("#input", text);
     await page.click("#sendBtn");
-    await page.waitForFunction((n) => document.querySelectorAll(".msg.assistant").length > n && !document.querySelector("#sendBtn").classList.contains("stop"), before, { timeout: 10000 });
+    // Done = a new answer whose action row (shown once it has finished) is there, and not sending.
+    await page.waitForFunction((n) => {
+      const all = document.querySelectorAll(".msg.assistant");
+      return all.length > n && all[all.length - 1].querySelector("button[aria-label='Thêm']") && !document.querySelector("#sendBtn").classList.contains("stop");
+    }, before, { timeout: 10000 });
     return page.locator(".msg.assistant").last();
   };
   const call = (name, args) => `CALLTOOL ${JSON.stringify({ name, args })}`;
