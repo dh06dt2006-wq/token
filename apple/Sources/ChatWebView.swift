@@ -112,6 +112,7 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
             if let v = body["baseUrl"] as? String { Prefs.defaults.set(v, forKey: "baseUrl") }
             if let v = body["lockOn"] as? Bool { Prefs.defaults.set(v, forKey: "lockOn") }
             if let v = body["haptics"] as? Bool { Prefs.defaults.set(v, forKey: "haptics") }
+            if let v = body["allowedModels"] as? [String] { Prefs.defaults.set(v, forKey: "allowedModels") }
             reply(true, nil)
         case "haptic":
             haptic(body["kind"] as? String ?? "light")

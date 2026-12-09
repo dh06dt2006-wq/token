@@ -26,6 +26,13 @@ export const settings = Object.assign(
     imageModel: "",
     sttModel: "",
     voiceLang: "vi-VN",
+    ttsVoice: "", // read-aloud voice name ("" = best Vietnamese voice on this device)
+    ttsRate: 1,
+    ttsPitch: 1,
+    allowedModels: [], // chat models that may be used ("" / [] = any)
+    allowedStrict: false, // also restrict image / speech-to-text models
+    adminPin: "", // {salt, hash} JSON of the admin code that locks model list and limits
+    quota: null, // {kind: "tokens"|"vnd", limit, block}
     workspaceId: "",
     skills: [],
     compareModel: "",
@@ -44,7 +51,7 @@ export function saveSettings() {
     native("setSecret", { name: "tavilyKey", value: settings.tavilyKey }).catch(() => {});
     delete copy.apiKey;
     delete copy.tavilyKey;
-    native("syncConfig", { baseUrl: settings.baseUrl, lockOn: settings.lockOn, haptics: settings.haptics }).catch(() => {});
+    native("syncConfig", { baseUrl: settings.baseUrl, lockOn: settings.lockOn, haptics: settings.haptics, allowedModels: settings.allowedModels || [] }).catch(() => {});
   } else if (vaultOn() && unlocked()) {
     // Web version with a data password: API keys are stored encrypted, not in plain localStorage.
     saveSecrets({ apiKey: settings.apiKey, tavilyKey: settings.tavilyKey });
@@ -71,6 +78,8 @@ export const state = {
   current: null, // active conversation
   projectId: null, // sidebar project filter / new chats go here
   controller: null, // AbortController while generating
+  researchOn: false, // composer 🔬 chip: next message runs deep research
+  voiceMode: false, // voice conversation overlay is open
   pendingImages: [], // data URLs
   pendingFiles: [], // {name, text, size}
   models: JSON.parse(localStorage.getItem("fptchat.models") || "[]"),

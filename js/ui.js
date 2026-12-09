@@ -85,7 +85,9 @@ export function download(filename, text, mime = "text/plain") {
   if (NATIVE) return native("export", { filename, text });
   const a = el("a", { download: filename });
   a.href = URL.createObjectURL(new Blob([text], { type: mime }));
-  document.body.append(a);
+  // While a modal <dialog> is open the rest of the page is inert and the click would ignore
+  // `download`, so put the link inside the top-most open dialog.
+  ([...document.querySelectorAll("dialog[open]")].at(-1) || document.body).append(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);

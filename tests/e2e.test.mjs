@@ -335,3 +335,261 @@ test("MCP over HTTP: connects, lists tools, calls them with the session id", () 
   assert.deepEqual(calls.map((c) => c.method), ["initialize", "notifications/initialized", "tools/list", "tools/call"]);
   assert.equal(calls.at(-1).session, "S1");
 }));
+
+// ---------------- voice, model policy, usage, research, share, canvas, find, tags ----------------
+
+// Fake speech engine: records utterances and "speaks" instantly.
+const FAKE_TTS = () => {
+  window.__spoken = [];
+  const voices = [
+    { name: "Microsoft An - Vietnamese (Vietnam)", lang: "vi-VN", localService: true },
+    { name: "Microsoft HoaiMy Online (Natural) - Vietnamese (Vietnam)", lang: "vi-VN", localService: false },
+    { name: "Samantha", lang: "en-US", localService: true },
+  ];
+  window.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
+  Object.defineProperty(window, "speechSynthesis", { configurable: true, value: {
+    speaking: false,
+    getVoices: () => voices,
+    addEventListener() {},
+    cancel() { this.speaking = false; },
+    speak(u) { window.__spoken.push({ text: u.text, lang: u.lang, voice: u.voice?.name, rate: u.rate }); setTimeout(() => u.onend?.(), 5); },
+  } });
+};
+
+test("Vietnamese speech: numbers, money, dates, units read naturally; best vi voice; chunks", () => withApp({ init: FAKE_TTS }, async ({ page }) => {
+  const r = await page.evaluate(async () => {
+    const vs = await import("/js/features/vi-speech.js");
+    const { speak } = await import("/js/features/voice.js");
+    await speak("Giá **1.250.000 đ**, giảm 3,5% từ 08/12/2026 lúc 14:30. Gọi 0912345678. " + "Câu dài. ".repeat(60));
+    return {
+      n: [0, 5, 10, 15, 21, 24, 25, 101, 1000005].map(vs.numberToVi),
+      money: vs.normalizeVi("Giá 1.250.000 đ"),
+      date: vs.normalizeVi("ngày 08/12/2026 lúc 14:30"),
+      pct: vs.normalizeVi("tăng 5-7%, lãi 3,5%"),
+      phone: vs.normalizeVi("Gọi 0912345678"),
+      abbr: vs.normalizeVi("TP.HCM có 25 km đường"),
+      spoken: window.__spoken,
+    };
+  });
+  assert.deepEqual(r.n, ["không", "năm", "mười", "mười lăm", "hai mươi mốt", "hai mươi tư", "hai mươi lăm", "một trăm lẻ một", "một triệu không trăm lẻ năm"]);
+  assert.match(r.money, /một triệu hai trăm năm mươi nghìn đồng/);
+  assert.match(r.date, /tám tháng mười hai năm hai nghìn không trăm hai mươi sáu/);
+  assert.match(r.date, /mười bốn giờ ba mươi/);
+  assert.match(r.pct, /năm đến bảy phần trăm/);
+  assert.match(r.pct, /ba phẩy năm phần trăm/);
+  assert.match(r.phone, /không chín một hai ba bốn năm sáu bảy tám/);
+  assert.match(r.abbr, /Thành phố Hồ Chí Minh/);
+  assert.match(r.abbr, /ki lô mét/);
+  assert.ok(r.spoken.length > 1, "long text is spoken in several chunks");
+  assert.ok(r.spoken.every((u) => u.lang === "vi-VN" && u.text.length <= 220));
+  assert.equal(r.spoken[0].voice, "Microsoft HoaiMy Online (Natural) - Vietnamese (Vietnam)", "prefers the natural voice");
+  assert.doesNotMatch(r.spoken.map((u) => u.text).join(" "), /\*\*|\d/, "no markdown or digits are read out");
+}));
+
+test("voice settings: pick a voice and rate, preview speaks with them", () => withApp({ init: FAKE_TTS }, async ({ page }) => {
+  await page.click("#openSettings");
+  await page.click("text=🔊 Giọng đọc tiếng Việt…");
+  const sheet = page.locator("dialog:has(h2:text-is('Giọng đọc'))");
+  await sheet.locator("select").selectOption("Microsoft An - Vietnamese (Vietnam)");
+  await sheet.locator("input[type=range]").first().fill("1.3");
+  await sheet.locator("button:has-text('Nghe thử')").click();
+  await page.waitForFunction(() => window.__spoken.length > 0);
+  const u = await page.evaluate(() => window.__spoken[0]);
+  assert.equal(u.voice, "Microsoft An - Vietnamese (Vietnam)");
+  assert.equal(u.rate, 1.3);
+}));
+
+test("allowed models: menu, auto-switch, API refusal, admin code", () => withApp({ settings: { allowedModels: ["model-b"] } }, async ({ page, log }) => {
+  await page.waitForFunction(() => document.querySelector("#modelName")?.textContent === "model-b");
+  await page.click("#modelBtn");
+  const opts = await page.locator(".model-opt").allInnerTexts();
+  assert.deepEqual(opts.map((t) => t.trim().split("\n")[0]), ["model-b"]);
+  assert.equal(await page.locator("dialog input[placeholder^='Hoặc nhập']").count(), 0, "no free-text model when restricted");
+  await page.keyboard.press("Escape");
+  const refused = await page.evaluate(async () => {
+    const { complete } = await import("/js/api.js");
+    try { await complete({ model: "model-a", messages: [{ role: "user", content: "x" }], stream: false }); return "sent"; } catch (e) { return e.message; }
+  });
+  assert.match(refused, /không nằm trong danh sách được phép/);
+  assert.ok(!log.some((b) => b.model === "model-a"), "nothing was sent with a disallowed model");
+  await sendMessage(page, "Xin chào");
+  assert.equal(log.filter((b) => b.stream).at(-1).model, "model-b");
+
+  // Set an admin code: the policy screen then asks for it.
+  await page.evaluate(async () => (await import("/js/features/policy.js")).setPin("2468"));
+  await page.click("#openSettings");
+  await page.click("text=🔒 Model được phép…");
+  await page.fill("dialog input[placeholder='Mã quản trị']", "1111");
+  await page.click("dialog button:has-text('Mở khoá')");
+  await page.waitForSelector("text=Sai mã quản trị");
+  await page.fill("dialog input[placeholder='Mã quản trị']", "2468");
+  await page.click("dialog button:has-text('Mở khoá')");
+  await page.waitForSelector(".model-check-list");
+  assert.equal(await page.locator(".model-check-list input:checked").count(), 1);
+}));
+
+test("usage: tokens and cost per model, monthly limit blocks sending, CSV", () => withApp({}, async ({ page }) => {
+  await sendMessage(page, "Xin chào");
+  await page.evaluate(async () => {
+    const { setKV } = await import("/js/store.js");
+    await setKV("pricing", { "model-a": { in: 1000000, out: 2000000 } }); // 1 đ / token in, 2 đ / token out
+  });
+  const t = await page.evaluate(async () => (await import("/js/features/usage.js")).totals());
+  assert.ok(t.models["model-a"].n >= 1);
+  assert.equal(t.models["model-a"].out >= 42, true);
+  assert.equal(Math.round(t.models["model-a"].cost), t.models["model-a"].in + 2 * t.models["model-a"].out);
+  const csv = await page.evaluate(async () => (await import("/js/features/usage.js")).csv());
+  assert.match(csv, /^ngay,model,luot,token_vao,token_ra,chi_phi_vnd\n\d{4}-\d\d-\d\d,"model-a",/);
+
+  await page.click("#openSettings");
+  await page.click("text=📊 Thống kê & hạn mức…");
+  await page.waitForSelector(".uc-col");
+  assert.equal(await page.locator(".uc-col").count(), 30);
+  assert.equal(await page.locator(".usage-table tbody tr").count() >= 1, true);
+  await page.fill(".usage input[placeholder='Không giới hạn']", "10");
+  await page.check(".usage label.check input");
+  await page.click("button:has-text('Lưu hạn mức')");
+  await page.waitForSelector(".quota.over");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await page.fill("#input", "Lần nữa");
+  await page.click("#sendBtn");
+  await page.waitForSelector(".msg.assistant .err:has-text('hạn mức')");
+}));
+
+test("deep research: plans queries, searches, second round, cited report with sources", () => withApp({ settings: { tavilyKey: "tvly-test" } }, async ({ page, log }) => {
+  await page.click("#researchBtn");
+  assert.equal(await page.getAttribute("#researchBtn", "aria-pressed"), "true");
+  await sendMessage(page, "Thị trường xe điện Việt Nam");
+  await page.waitForSelector(".msg.assistant .sources a");
+  const searched = log.filter((x) => x.tavily).map((x) => x.tavily);
+  assert.deepEqual(searched, ["xe điện Việt Nam 2026", "EV battery prices", "trạm sạc xe điện"]);
+  const steps = await page.locator(".msg.assistant .step summary span").allInnerTexts();
+  assert.ok(steps.some((s) => s.startsWith("Lập kế hoạch")) && steps.some((s) => s.startsWith("Viết báo cáo")), steps.join("|"));
+  assert.equal(await page.locator(".msg.assistant .sources a").count(), 3);
+  assert.match(await page.locator(".msg.assistant .content").innerText(), /Thị trường xe điện tăng nhanh/);
+  const report = log.filter((b) => b.stream).at(-1);
+  assert.match(report.messages.at(-1).content, /\[3\] Kết quả cho trạm sạc xe điện/);
+}));
+
+test("deep research: /nghiencuu without a Tavily key explains what is needed", () => withApp({}, async ({ page }) => {
+  await sendMessage(page, "/nghiencuu giá vàng");
+  await page.waitForSelector(".msg.assistant .err:has-text('Tavily')");
+}));
+
+test("voice conversation: listens, sends, reads the answer aloud, listens again", () => withApp({ init: () => {
+  window.__spoken = [];
+  window.__recs = 0;
+  window.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
+  Object.defineProperty(window, "speechSynthesis", { configurable: true, value: {
+    speaking: false, getVoices: () => [{ name: "Linh", lang: "vi-VN", localService: true }], addEventListener() {}, cancel() {},
+    speak(u) { window.__spoken.push(u.text); setTimeout(() => u.onend?.(), 5); },
+  } });
+  window.SpeechRecognition = class {
+    start() {
+      const n = ++window.__recs;
+      if (n === 1) setTimeout(() => { this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: "Thủ đô Việt Nam là gì" }], { isFinal: true })] }); }, 50);
+    }
+    stop() { setTimeout(() => this.onend?.(), 5); }
+  };
+} }, async ({ page, log }) => {
+  await page.waitForSelector("#voiceChatBtn:not([hidden])");
+  await page.click("#voiceChatBtn");
+  await page.waitForSelector(".vc-overlay");
+  await page.waitForFunction(() => window.__spoken.length > 0, null, { timeout: 10000 });
+  const sent = log.filter((b) => b.stream).at(-1);
+  assert.equal(sent.messages.at(-1).content, "Thủ đô Việt Nam là gì");
+  assert.match(sent.messages[0].content, /trò chuyện bằng giọng nói/);
+  assert.match((await page.evaluate(() => window.__spoken)).join(" "), /Trả lời từ model/);
+  await page.waitForFunction(() => window.__recs >= 2, null, { timeout: 5000 }); // back to listening
+  await page.click(".vc-overlay button:has-text('Kết thúc')");
+  assert.equal(await page.locator(".vc-overlay").count(), 0);
+  assert.equal(await page.locator(".msg.user").count(), 1, "the voice turn stays in the conversation");
+  await sendMessage(page, "Tiếp");
+  assert.doesNotMatch(log.filter((b) => b.stream).at(-1).messages[0].content, /trò chuyện bằng giọng nói/);
+}));
+
+test("share: self-contained HTML without scripts; thinking only when asked", () => withApp({}, async ({ page }) => {
+  await sendMessage(page, "<img src=x onerror=alert(1)> Xin chào");
+  const r = await page.evaluate(async () => {
+    const { conversationHtml, conversationText } = await import("/js/features/share.js");
+    const { state } = await import("/js/state.js");
+    return { plain: conversationHtml(state.current), think: conversationHtml(state.current, { thinking: true }), text: conversationText(state.current) };
+  });
+  assert.doesNotMatch(r.plain, /<script/i);
+  assert.doesNotMatch(r.plain, /<img src=x/);
+  assert.match(r.plain, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.match(r.plain, /<strong>model-a<\/strong>/);
+  assert.match(r.plain, /Content-Security-Policy" content="default-src 'none'/);
+  assert.doesNotMatch(r.plain, /suy nghĩ<\/pre>/);
+  assert.match(r.think, /suy nghĩ<\/pre>/);
+  assert.doesNotMatch(r.plain, /<button/);
+  assert.match(r.text, /^Bạn: /);
+  // Through the UI
+  await page.click(".conv.active .icon-btn");
+  await page.click(".menu-item:has-text('Chia sẻ')");
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.click("dialog button:has-text('Tải trang HTML')")]);
+  const file = await (await import("node:fs/promises")).readFile(await dl.path(), "utf8");
+  assert.match(file, /^<!DOCTYPE html>/);
+  assert.doesNotMatch(file, /<script|<img src=x/i);
+  // (headless Chromium names non-ASCII blob downloads "download", so the name is checked directly)
+  const name = await page.evaluate(async () => (await import("/js/features/share.js")).safeName('<img src=x onerror="alert(1)"> Báo cáo: Q4/2026?'));
+  assert.equal(name, "img src x onerror alert(1) Báo cáo Q4 2026");
+}));
+
+test("canvas: open an answer, rewrite the selection, versions restore", () => withApp({}, async ({ page, log }) => {
+  await sendMessage(page, "Viết đoạn văn");
+  await page.locator(".msg.assistant .actions button[aria-label='Thêm']").last().click();
+  await page.click(".menu-item:has-text('Mở trong Canvas')");
+  const ta = page.locator("#canvasPanel textarea");
+  await ta.waitFor();
+  assert.match(await ta.inputValue(), /Trả lời từ \*\*model-a\*\*/);
+  // select "Trả lời" and ask to rewrite only that
+  await ta.evaluate((t) => { t.focus(); t.setSelectionRange(0, 7); });
+  await page.fill("#canvasPanel .canvas-ask input", "viết hoa");
+  await page.click("#canvasPanel .canvas-ask button");
+  await page.waitForFunction(() => document.querySelector("#canvasPanel textarea").value.startsWith("ĐOẠN ĐÃ SỬA từ"));
+  const req = log.filter((b) => !b.stream).at(-1);
+  assert.match(req.messages[1].content, /Đoạn cần sửa:\n"""\nTrả lời\n"""/);
+  await ta.evaluate((t) => t.setSelectionRange(0, 0)); // no selection: quick actions apply to the whole text
+  await page.click("#canvasPanel .canvas-quick button:has-text('Ngắn hơn')");
+  await page.waitForFunction(() => document.querySelector("#canvasPanel textarea").value === "ĐOẠN ĐÃ SỬA");
+  // stored on the conversation
+  const cv = await page.evaluate(async () => (await import("/js/state.js")).state.current.canvas);
+  assert.equal(cv.content, "ĐOẠN ĐÃ SỬA");
+  assert.equal(cv.versions.length, 2, "snapshots before each change");
+  await page.selectOption("#canvasPanel select", "0");
+  assert.match(await ta.inputValue(), /^Trả lời từ/);
+}));
+
+test("find in conversation: Ctrl+F highlights (accent-insensitive) and steps through", () => withApp({}, async ({ page }) => {
+  await sendMessage(page, "Một");
+  await sendMessage(page, "Hai");
+  await page.keyboard.press("Control+f");
+  await page.fill(".find-bar input", "tra loi");
+  await page.waitForFunction(() => document.querySelectorAll("mark.find-hit").length === 2);
+  assert.equal(await page.locator(".find-count").innerText(), "1/2");
+  await page.keyboard.press("Enter");
+  assert.equal(await page.locator(".find-count").innerText(), "2/2");
+  assert.equal(await page.locator("mark.find-hit.cur").innerText(), "Trả lời");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("mark.find-hit").count(), 0);
+  assert.match(await page.locator(".msg.assistant .content").first().innerText(), /Trả lời từ model-a/, "text restored intact");
+}));
+
+test("tags: label conversations, filter by chip and by #tag search", () => withApp({}, async ({ page }) => {
+  await sendMessage(page, "Một");
+  await page.click(".conv.active .icon-btn");
+  await page.click(".menu-item:has-text('Gắn nhãn')");
+  await page.fill("dialog input", "Công việc, #kế toán");
+  await page.click("dialog button:has-text('Lưu')");
+  await page.waitForSelector(".conv .tag:has-text('#công-việc')");
+  await page.click("#newChat");
+  await sendMessage(page, "Hai");
+  await page.waitForFunction(() => document.querySelectorAll(".conv").length >= 2);
+  await page.click(".tag-bar button:has-text('#kế-toán')");
+  assert.equal(await page.inputValue("#search"), "#kế-toán");
+  assert.equal(await page.locator("#sbBody .conv").count(), 1);
+  await page.fill("#search", "#không-có");
+  await page.waitForSelector("text=Không tìm thấy.");
+}));

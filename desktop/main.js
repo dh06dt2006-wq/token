@@ -220,7 +220,7 @@ async function handle(msg, sender) {
       store.setSecret(String(msg.name || ""), msg.value);
       return true;
     case "syncConfig":
-      store.setConfig({ baseUrl: msg.baseUrl });
+      store.setConfig({ baseUrl: msg.baseUrl, allowedModels: Array.isArray(msg.allowedModels) ? msg.allowedModels.map(String) : [] });
       return true;
     case "haptic":
       return true;
@@ -304,6 +304,7 @@ function startRemote(cfg) {
     port: cfg.port || 8765,
     getKey: () => store.getSecret("apiKey"),
     getBaseUrl: () => store.getConfig().baseUrl,
+    allowedModels: () => store.getConfig().allowedModels || [],
     allowedRoots: () => store.getConfig().workspaces || [],
     fsRun: (ref, op, args) => fsops.run(ref, op, args),
     mcpSend: (server, message) => mcp.send(server, message),
@@ -477,7 +478,7 @@ app.whenReady().then(() => {
   const rcfg = store.getConfig().remote;
   if (rcfg && rcfg.enabled) startRemote(rcfg).catch((e) => notify("Truy cập từ xa chưa bật được", e.message));
 
-  tasks.start({ notify, onResults: () => emit("taskResults"), getKey: () => store.getSecret("apiKey"), getBaseUrl: () => store.getConfig().baseUrl });
+  tasks.start({ notify, onResults: () => emit("taskResults"), getKey: () => store.getSecret("apiKey"), getBaseUrl: () => store.getConfig().baseUrl, allowedModels: () => store.getConfig().allowedModels || [] });
 
   const link = process.argv.find((a) => a.startsWith(DEEP_LINK + "://"));
   if (link) handleDeepLink(link);

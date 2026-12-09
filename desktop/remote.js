@@ -209,6 +209,13 @@ async function proxy(req, res, url) {
     else delete headers.authorization;
   }
   const body = req.method === "GET" || req.method === "HEAD" ? undefined : await readBody(req);
+  // The computer's model list applies to phones too: a phone cannot ask for another model.
+  const allowed = opts.allowedModels ? opts.allowedModels() : [];
+  if (allowed.length && base && target.href.startsWith(base + "/") && body && body.length) {
+    let model;
+    try { model = JSON.parse(body.toString("utf8")).model; } catch {}
+    if (model !== undefined && !allowed.includes(model)) return send(res, 403, { error: { message: `Model “${model}” không nằm trong danh sách được phép trên máy tính.` } });
+  }
   const ac = new AbortController();
   res.on("close", () => ac.abort());
   try {
@@ -267,7 +274,10 @@ async function handle(req, res) {
   }
   try {
     if (route === "info") return send(res, 200, { host: os.hostname(), baseUrl: opts.getBaseUrl(), device: device.name });
-    if (route === "db" && req.method === "GET") return send(res, 200, { ...mirror, kv: hideSecrets(mirror.kv) });
+    if (route === "db" && req.method === "GET") {
+      const hint = { ...(mirror.hint || {}), allowedModels: opts.allowedModels ? opts.allowedModels() : [] };
+      return send(res, 200, { ...mirror, hint, kv: hideSecrets(mirror.kv) });
+    }
     if (route === "db" && req.method === "POST") {
       let c = JSON.parse((await readBody(req)).toString("utf8"));
       if (!["put", "remove", "kv"].includes(c.op)) return send(res, 400, { error: "bad op" });

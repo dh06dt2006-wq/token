@@ -319,6 +319,19 @@ test("security: remote access pairing, tokens, lockout, MCP and file limits", as
   const other = await req("/__remote__/fs", { method: "POST", token, body: { ref: "/", op: "list", path: "." } });
   assert.equal(other.status, 403);
 
+  // The computer's allowed-model list binds phones too: the proxy refuses other models.
+  await page.evaluate(async () => { const { settings, saveSettings } = await import("/js/state.js"); settings.allowedModels = ["model-a"]; saveSettings(); });
+  await new Promise((r) => setTimeout(r, 300));
+  const chat = (model) => req("/__remote__/proxy?u=" + encodeURIComponent(apiUrl + "/chat/completions"), { method: "POST", token, body: { model, stream: false, messages: [{ role: "user", content: "x" }] } });
+  const denied = await chat("model-forbidden");
+  assert.equal(denied.status, 403);
+  assert.match((await denied.json()).error.message, /không nằm trong danh sách được phép/);
+  assert.ok(!seen.some((r) => r.body.includes("model-forbidden")), "the request never reached the API");
+  assert.equal((await chat("model-a")).status, 200);
+  const hint = (await (await req("/__remote__/db", { token })).json()).hint;
+  assert.deepEqual(hint.allowedModels, ["model-a"]);
+  await page.evaluate(async () => { const { settings, saveSettings } = await import("/js/state.js"); settings.allowedModels = []; saveSettings(); });
+
   // Revoking a device cuts it off.
   const dev = (await status()).devices.find((d) => d.name === "Test phone");
   await page.evaluate(async (id) => (await import("/js/native.js")).native("remoteRevoke", { id }), dev.id);

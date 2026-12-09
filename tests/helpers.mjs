@@ -40,6 +40,11 @@ const textChunks = (text, finish = "stop", extra = {}) => [
  * Non-streaming requests (title generation) return {title}.
  */
 export async function mockApi(page, log = []) {
+  await page.route("**/api.tavily.com/search", async (r) => {
+    const { query } = JSON.parse(r.request().postData());
+    log.push({ tavily: query });
+    r.fulfill({ json: { results: [{ title: `Kết quả cho ${query}`, url: `https://example.com/${encodeURIComponent(query)}`, content: `Nội dung về ${query}.` }] } });
+  });
   await page.route("**/token-api.fpt.ai/v1/models", (r) => r.fulfill({ json: { data: [{ id: "model-a" }, { id: "model-b" }, { id: "flux-image" }] } }));
   await page.route("**/token-api.fpt.ai/v1/images/generations", (r) => r.fulfill({ json: { data: [{ b64_json: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=" }] } }));
   await page.route("**/token-api.fpt.ai/v1/chat/completions", async (r) => {
@@ -48,7 +53,13 @@ export async function mockApi(page, log = []) {
     const msgs = body.messages;
     const lastUser = [...msgs].reverse().find((m) => m.role === "user");
     const text = typeof lastUser.content === "string" ? lastUser.content : lastUser.content[0].text;
-    if (!body.stream) return r.fulfill({ json: { choices: [{ message: { content: "Tiêu đề thử nghiệm" }, finish_reason: "stop" }] } });
+    const sys = msgs[0]?.role === "system" ? String(msgs[0].content) : "";
+    const reply = (content) => r.fulfill({ json: { choices: [{ message: { content }, finish_reason: "stop" }], usage: { prompt_tokens: 20, completion_tokens: 5, total_tokens: 25 } } });
+    if (!body.stream && sys.includes("Lập kế hoạch nghiên cứu")) return reply('<think>lập kế hoạch</think>```json\n{"queries": ["xe điện Việt Nam 2026", "EV battery prices"]}\n```');
+    if (!body.stream && sys.includes("Đánh giá xem các kết quả")) return reply('{"enough": false, "queries": ["trạm sạc xe điện"]}');
+    if (!body.stream && sys.includes("Bạn là biên tập viên")) return reply("```\nĐOẠN ĐÃ SỬA\n```");
+    if (!body.stream) return reply("Tiêu đề thử nghiệm");
+    if (sys.includes("chuyên gia nghiên cứu")) return r.fulfill({ headers: { "content-type": "text/event-stream" }, body: sse(textChunks("## Tóm tắt\n\nThị trường xe điện tăng nhanh [1], giá pin giảm [2], trạm sạc mở rộng [3].")) });
     if (text.includes("ERR")) return r.fulfill({ status: 500, json: { error: { message: "boom" } } });
     const headers = { "content-type": "text/event-stream" };
     const call = text.match(/CALLTOOL (\{.*\})/);
@@ -87,13 +98,14 @@ export async function mockApi(page, log = []) {
 }
 
 /** Open the app with an API key preset. */
-export async function openApp(browser, url, { settings = {}, viewport, device } = {}) {
+export async function openApp(browser, url, { settings = {}, viewport, device, init } = {}) {
   const ctx = await browser.newContext(device || { viewport: viewport || { width: 1280, height: 900 } });
   await ctx.addInitScript((s) => {
     try {
       if (!localStorage.getItem("fptchat.settings")) localStorage.setItem("fptchat.settings", JSON.stringify(s));
     } catch {} // sandboxed iframes (artifact previews) have no storage
   }, { apiKey: "sk-test", model: "model-a", ...settings });
+  if (init) await ctx.addInitScript(init);
   const page = await ctx.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));

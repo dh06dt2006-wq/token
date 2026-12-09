@@ -29,7 +29,7 @@ let mirroring = false;
 function startMirroring() {
   if (mirroring) return;
   mirroring = true;
-  native("remoteSnapshot", { data: { ...snapshot(), hint: { baseUrl: settings.baseUrl, model: settings.model } } }).catch(() => {});
+  native("remoteSnapshot", { data: { ...snapshot(), hint: { baseUrl: settings.baseUrl, model: settings.model, allowedModels: settings.allowedModels || [], allowedStrict: !!settings.allowedStrict } } }).catch(() => {});
   onStoreChange((c) => {
     if (c.op === "kv" && c.key === "workspaces") c = { ...c, val: (c.val || []).filter((w) => w.kind !== "handle") };
     native("remoteChange", { change: c }).catch(() => {});

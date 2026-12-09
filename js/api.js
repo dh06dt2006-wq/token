@@ -2,6 +2,8 @@
 import { settings, state, DEFAULT_BASE } from "./state.js";
 import { NATIVE, PLATFORM, native } from "./native.js";
 import { REMOTE, rfetch, remoteInfo } from "./remote-env.js";
+import { assertAllowed, isAllowedAux, PolicyError } from "./features/policy.js";
+import { checkQuota, recordUsage } from "./features/usage.js";
 
 // Remote access: always the computer's API (its key only works there).
 export const apiUrl = (path) => ((REMOTE && remoteInfo.baseUrl) || settings.baseUrl || DEFAULT_BASE).replace(/\/+$/, "") + path;
@@ -59,6 +61,9 @@ export async function listModels() {
  * Resolves to { content, reasoning, toolCalls, finish, usage, firstTokenMs }.
  */
 export async function complete({ model, messages, tools, stream = true, signal, onUpdate, maxTokens, temperature }) {
+  // Last line of defence for the model list and the usage limit, whatever path got here.
+  assertAllowed(model);
+  checkQuota();
   const body = { model, messages, stream, temperature: Number(temperature ?? settings.temperature) };
   const mt = maxTokens ?? settings.maxTokens;
   if (mt) body.max_tokens = Number(mt);
@@ -85,6 +90,7 @@ export async function complete({ model, messages, tools, stream = true, signal, 
     out.usage = j.usage || null;
     out.firstTokenMs = performance.now() - t0;
     onUpdate?.(out);
+    recordUsage(model, out.usage, { messages, content: out.content + out.reasoning });
     return out;
   }
 
@@ -127,11 +133,13 @@ export async function complete({ model, messages, tools, stream = true, signal, 
     }
   }
   out.toolCalls = out.toolCalls.filter(Boolean);
+  recordUsage(model, out.usage, { messages, content: out.content + out.reasoning + JSON.stringify(out.toolCalls) });
   return out;
 }
 
 /** Image generation (only if an image model is configured). Returns a data: or https: URL. */
 export async function generateImage(prompt, signal) {
+  if (!isAllowedAux(settings.imageModel)) throw new PolicyError(`Model ảnh “${settings.imageModel}” không nằm trong danh sách được phép.`);
   const res = await ensureOk(
     await apiFetch("/images/generations", {
       method: "POST",
@@ -156,6 +164,7 @@ export async function generateImage(prompt, signal) {
 
 /** Speech-to-text through /audio/transcriptions (browser only: multipart bodies can't use the native proxy). */
 export async function transcribe(blob) {
+  if (!isAllowedAux(settings.sttModel)) throw new PolicyError(`Model giọng nói “${settings.sttModel}” không nằm trong danh sách được phép.`);
   const fd = new FormData();
   fd.append("file", blob, "speech.webm");
   fd.append("model", settings.sttModel);

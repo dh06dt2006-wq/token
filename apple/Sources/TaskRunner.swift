@@ -113,6 +113,8 @@ final class TaskRunner {
 
     private func complete(_ task: NativeTask) async -> (String, String?) {
         guard let key = Keychain.get("apiKey"), !key.isEmpty else { return ("", "Chưa có API key") }
+        let allowed = Prefs.defaults.stringArray(forKey: "allowedModels") ?? []
+        if !allowed.isEmpty && !allowed.contains(task.model) { return ("", "Model “\(task.model)” không nằm trong danh sách được phép") }
         guard let url = URL(string: Prefs.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/chat/completions") else { return ("", "Base URL không hợp lệ") }
         var req = URLRequest(url: url, timeoutInterval: 120)
         req.httpMethod = "POST"

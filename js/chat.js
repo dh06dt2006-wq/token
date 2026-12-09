@@ -15,7 +15,7 @@ import { openStyleMenu, updateStyleChip } from "./features/styles.js";
 import { initSlashMenu } from "./features/prompts.js";
 import { generateImage } from "./api.js";
 import { openTaskEditor } from "./features/scheduler.js";
-import { openModelSheet, updateModelLabels } from "./models.js";
+import { openModelSheet, updateModelLabels, visibleModels } from "./models.js";
 import { findWorkspace } from "./features/workspace.js";
 import { REMOTE } from "./remote-env.js";
 
@@ -227,6 +227,7 @@ function moreMenu(conv, n) {
     { label: "Tạo lại với model khác…", icon: ICON.retry, onClick: () => pickModel((m) => regenerate(conv, n, m)) },
     { label: "Ghi nhớ điều này…", icon: ICON.brain, onClick: async () => { const t = await promptText("Ghi nhớ", answer.slice(0, 200), { multiline: true }); if (t) addMemory(t); } },
     { label: "Sao chép dạng Markdown", icon: ICON.copy, onClick: () => copyText(answer) },
+    { label: "Mở trong Canvas", icon: ICON.edit, onClick: async () => (await import("./features/canvas.js")).openCanvas(conv, answer) },
     { label: "Lên lịch chạy lại yêu cầu này…", icon: ICON.clock, onClick: () => {
       const user = conv.nodes[n.parentId];
       openTaskEditor(null);
@@ -236,8 +237,9 @@ function moreMenu(conv, n) {
 }
 
 function pickModel(cb) {
-  if (!state.models.length) return toast("Chưa có danh sách model");
-  actionMenu("Chọn model", state.models.map((m) => ({ label: m, checked: m === settings.model, onClick: () => cb(m) })));
+  const models = visibleModels();
+  if (!models.length) return toast("Chưa có danh sách model");
+  actionMenu("Chọn model", models.map((m) => ({ label: m, checked: m === settings.model, onClick: () => cb(m) })));
 }
 
 function editInline(conv, n, node) {
@@ -310,7 +312,7 @@ function schedulePaint(n) {
 }
 
 /** Generate one assistant reply per model under `userNode`. Returns the first reply node. */
-export async function runAssistant(conv, userNode, models = [settings.model], { background = false } = {}) {
+export async function runAssistant(conv, userNode, models = [settings.model], { background = false, runner = generate } = {}) {
   const gid = models.length > 1 ? uid() : undefined;
   const nodes = models.map((m) => addNode(conv, userNode.id, { role: "assistant", content: "", model: m, cmpGroup: gid, cmpPending: gid ? true : undefined }));
   select(conv, nodes[0]);
@@ -335,7 +337,7 @@ export async function runAssistant(conv, userNode, models = [settings.model], { 
   const messages = buildMessages(conv, userNode);
   await Promise.all(nodes.map(async (n) => {
     try {
-      await generate({ messages, model: n.model, node: n, signal: controller.signal, onUpdate: () => schedulePaint(n), conv });
+      await runner({ messages, model: n.model, node: n, signal: controller.signal, onUpdate: () => schedulePaint(n), conv });
     } catch (e) {
       if (e.name === "AbortError") n.stopped = true;
       else n.error = e instanceof TypeError ? `Không kết nối được tới API (${e.message}). Kiểm tra mạng, Base URL, hoặc lỗi CORS (xem README).` : e.message;
@@ -411,9 +413,11 @@ function autoGrow() {
   updateSendState();
 }
 
-export async function send(textArg) {
+export async function send(textArg, { research = state.researchOn } = {}) {
   const input = $("#input");
   let text = (textArg ?? input.value).trim();
+  const rc = text.match(/^\/nghiencuu(?:\s+([\s\S]*))?$/);
+  if (rc) { text = (rc[1] || "").trim(); research = true; if (!text) { toast("Gõ: /nghiencuu <câu hỏi cần nghiên cứu>"); return; } }
   if (!text && !state.pendingImages.length && !state.pendingFiles.length) return;
   if (state.controller) return;
   if (!settings.apiKey && !REMOTE) {
@@ -444,8 +448,13 @@ export async function send(textArg) {
     files: state.pendingFiles.length ? state.pendingFiles : undefined,
   });
   clearComposer();
+  if (research) {
+    u.research = true;
+    const { research: runner } = await import("./features/research.js");
+    return runAssistant(conv, u, [settings.model], { runner });
+  }
   const models = settings.compareModel && settings.compareModel !== settings.model ? [settings.model, settings.compareModel] : [settings.model];
-  await runAssistant(conv, u, models);
+  return runAssistant(conv, u, models);
 }
 
 function clearComposer() {
@@ -525,6 +534,25 @@ export function initChat() {
     const base = input.value ? input.value.replace(/\s*$/, " ") : "";
     toggleDictation((text) => { input.value = base + text; autoGrow(); }, (on) => mic.classList.toggle("on", on));
   };
+
+  const rb = $("#researchBtn");
+  const syncResearch = () => { rb.classList.toggle("active", state.researchOn); rb.setAttribute("aria-pressed", String(state.researchOn)); rb.querySelector("span").textContent = state.researchOn ? "Nghiên cứu" : ""; };
+  rb.onclick = () => {
+    state.researchOn = !state.researchOn;
+    if (state.researchOn && !settings.tavilyKey && !REMOTE) toast("Nghiên cứu sâu cần Tavily API key (Cài đặt → Công cụ)", 4000);
+    syncResearch();
+  };
+  document.addEventListener("research-change", syncResearch);
+  const vc = $("#voiceChatBtn");
+  vc.hidden = !dictationAvailable() || !window.speechSynthesis;
+  vc.onclick = async () => (await import("./features/voicechat.js")).startVoiceChat();
+  $("#findBtn").onclick = async () => (await import("./features/find.js")).openFind();
+  document.addEventListener("keydown", async (e) => {
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f" && $("#messages").children.length) {
+      e.preventDefault();
+      (await import("./features/find.js")).openFind();
+    }
+  });
 
   // drag & drop files anywhere on the chat
   const main = $("#main");

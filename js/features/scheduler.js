@@ -10,6 +10,7 @@ import { REMOTE } from "../remote-env.js";
 import { el, uid, openSheet, toast, fmtTime, ICON } from "../ui.js";
 import { newConv, addNode } from "../tree.js";
 import { composeSystem } from "../agent.js";
+import { isAllowed } from "./policy.js";
 
 const WEEKDAYS = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
 const HOUR = 3600_000;
@@ -277,6 +278,7 @@ export function openTaskEditor(task, onDone) {
       el("button", { class: "btn primary", type: "submit", text: task ? "Lưu" : "Tạo tác vụ" })));
   form.addEventListener("submit", async (e) => {
     if (!name.value.trim() || !prompt.value.trim()) { e.preventDefault(); toast("Cần nhập tên và yêu cầu"); return; }
+    if (model.value.trim() && !isAllowed(model.value.trim())) { e.preventDefault(); toast("Model này không nằm trong danh sách được phép"); return; }
     Object.assign(t, { name: name.value.trim(), prompt: prompt.value.trim(), model: model.value.trim(), projectId: project.value || null });
     t.schedule = { type: type.value, time: time.value || "08:00", date: date.value, hours: Number(hours.value) || 1, days: [...days.querySelectorAll("input:checked")].map((i) => +i.value) };
     if (!task) t.enabled = true;

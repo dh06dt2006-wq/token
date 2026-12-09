@@ -45,6 +45,8 @@ const stripThinking = (s) => {
 async function complete(task) {
   const key = hooks.getKey();
   if (!key) return { content: "", error: "Chưa có API key" };
+  const allowed = hooks.allowedModels ? hooks.allowedModels() : [];
+  if (allowed.length && !allowed.includes(task.model)) return { content: "", error: `Model “${task.model}” không nằm trong danh sách được phép` };
   const url = hooks.getBaseUrl().replace(/\/+$/, "") + "/chat/completions";
   try {
     const res = await net.fetch(url, {

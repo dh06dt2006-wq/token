@@ -1,5 +1,5 @@
 // One assistant turn: system prompt assembly, payload building and the tool-calling loop.
-import { settings, getCap, setCap } from "./state.js";
+import { settings, state, getCap, setCap } from "./state.js";
 import { complete, ApiError } from "./api.js";
 import { toolSchemas, runTool, getTool } from "./tools.js";
 import { skillsPrompt } from "./features/skills.js";
@@ -32,6 +32,7 @@ export function composeSystem(conv) {
   if (ws) parts.push(ws);
   const mem = memoryPrompt();
   if (mem) parts.push(mem);
+  if (state.voiceMode) parts.push("Người dùng đang trò chuyện bằng giọng nói: câu trả lời sẽ được đọc thành tiếng. Trả lời ngắn gọn (2–4 câu), tự nhiên như nói chuyện, không dùng markdown, bảng, danh sách hay code.");
   parts.push("Hôm nay là " + new Date().toLocaleDateString("vi-VN", { weekday: "long", year: "numeric", month: "long", day: "numeric" }) + ".");
   return parts.join("\n\n");
 }

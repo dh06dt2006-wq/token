@@ -16,7 +16,27 @@ không cần App Store — mở bằng trình duyệt rồi "Thêm vào màn hì
 - Tự **đặt tiêu đề**; ghim, đổi tên, nhóm theo ngày, tìm kiếm cả nội dung.
 - Markdown đầy đủ: **tô màu code**, **công thức toán (KaTeX)**, bảng; khối "suy nghĩ" của model reasoning.
 - Thời gian, số token, tốc độ (tok/s); 👍/👎; đọc to câu trả lời; nhập bằng giọng nói.
+- **Tìm trong cuộc trò chuyện** (🔍 hoặc Ctrl/⌘+F): tìm không cần gõ dấu, ↑ ↓ để chuyển kết quả.
+- **Nhãn** cho cuộc trò chuyện (⋯ → Gắn nhãn): lọc bằng chip trong sidebar hoặc gõ `#nhãn` vào ô tìm kiếm.
 - Xuất Markdown, in / lưu PDF, xuất & nhập toàn bộ dữ liệu (JSON).
+
+**Giọng nói tiếng Việt**
+- **Đọc to chuẩn tiếng Việt** bằng giọng có sẵn trên máy (miễn phí, không gửi dữ liệu đi). App tự đọc đúng số, tiền ("1.250.000 đ" → "một triệu hai trăm năm mươi nghìn đồng"), ngày giờ, phần trăm, số thập phân ("3,5" → "ba phẩy năm"), khoảng ("5-7" → "năm đến bảy"), số điện thoại, đơn vị (km, kg, °C…) và chữ viết tắt (TP.HCM, UBND, v.v.).
+- Cài đặt → 🔊 Giọng đọc tiếng Việt: chọn giọng, tốc độ, cao độ, nghe thử, hướng dẫn cài thêm giọng cho Windows / iPhone / Mac / Android. App tự ưu tiên giọng tự nhiên (Natural / Nâng cao) nếu máy có.
+- **Hội thoại bằng giọng nói** (nút 🎧): nói → app tự nhận biết khi bạn ngừng nói → gửi → đọc câu trả lời → nghe tiếp, không cần chạm. Chạm vòng tròn để ngắt khi AI đang nói. Các lượt nói vẫn được lưu vào lịch sử.
+
+**Nghiên cứu sâu** (chip 🔬 cạnh ô nhập, hoặc `/nghiencuu <câu hỏi>`; cần Tavily API key)
+- AI tự lập kế hoạch 3–6 truy vấn, tìm kiếm, đọc kỹ các trang tốt nhất (app iOS/macOS/Windows hoặc khi có proxy), đánh giá chỗ còn thiếu rồi tìm thêm một vòng.
+- Kết quả là **báo cáo** có tóm tắt, các phần, kết luận và **trích dẫn [n]** kèm danh sách nguồn. Từng bước hiện ra khi đang chạy; bấm Dừng bất cứ lúc nào.
+
+**Soạn thảo & chia sẻ**
+- **Canvas** (⋯ trên câu trả lời → Mở trong Canvas): sửa trực tiếp bên cạnh khung chat; **bôi đen một đoạn rồi nhập yêu cầu** để AI chỉ viết lại đoạn đó; nút nhanh Ngắn hơn / Dài hơn / Trang trọng / Thân thiện / Sửa chính tả / Dịch Anh ↔ Việt; lưu các phiên bản để khôi phục.
+- **Chia sẻ** (⋯ của cuộc trò chuyện → Chia sẻ): tạo **một file HTML độc lập** đẹp, sáng/tối, **không chứa script**, tuỳ chọn kèm phần suy nghĩ; hoặc sao chép dạng văn bản.
+
+**Quản lý sử dụng**
+- **Model được phép** (Cài đặt → 🔒): chỉ những model được tick mới hiện trong menu và được gửi tới API. Có thể áp dụng cả cho model ảnh / giọng nói, và đặt **mã quản trị** để khoá cài đặt này.
+- **Thống kê & hạn mức** (Cài đặt → 📊): token và số lượt theo ngày (biểu đồ 30 ngày) và theo model; nhập **bảng giá** (đ / 1 triệu token) để app tính **chi phí**; đặt **hạn mức tháng** theo token hoặc VNĐ: cảnh báo ở 80%, có thể **chặn gửi** khi hết. Xuất CSV.
+- Trên điện thoại dùng **Truy cập từ xa**, máy tính kiểm tra danh sách model của chính nó, nên điện thoại không vượt qua được. Trên một thiết bị dùng riêng, mã quản trị chỉ là khoá mềm: người có quyền xoá dữ liệu trình duyệt vẫn đặt lại được.
 
 **Ngữ cảnh & tuỳ biến**
 - **Dự án** (như Claude Projects): hướng dẫn riêng, model mặc định và **tệp kiến thức** (PDF, văn bản, code…) gửi kèm mọi cuộc trò chuyện trong dự án.
@@ -225,8 +245,10 @@ index.html            giao diện
 style.css             style kiểu Claude
 app.js                khởi động
 js/                   chat, API, cây hội thoại, IndexedDB, công cụ, sidebar, cài đặt
-js/features/          dự án, bộ nhớ, phong cách, prompt, file, artifacts, giọng nói, lịch tác vụ,
-                      workspace, kỹ năng, sandbox chạy code, Excel/Word, MCP, truy cập từ xa
+js/features/          dự án, bộ nhớ, phong cách, prompt, file, artifacts, giọng nói (vi-speech: chuẩn hoá
+                      tiếng Việt), hội thoại giọng nói, nghiên cứu sâu, canvas, chia sẻ, tìm kiếm,
+                      model được phép, thống kê, lịch tác vụ, workspace, kỹ năng, sandbox chạy code,
+                      Excel/Word, MCP, truy cập từ xa
 vendor/               highlight.js, KaTeX, pdf.js, mermaid, qrcode-generator (đặt sẵn, không dùng CDN)
 tests/                kiểm thử end-to-end (node:test + Playwright, API giả lập)
 sw.js                 service worker (cache giao diện)

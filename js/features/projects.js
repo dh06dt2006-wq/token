@@ -4,6 +4,7 @@ import { state } from "../state.js";
 import { data, put, remove, findProject } from "../store.js";
 import { el, uid, openSheet, toast, ICON, fmtNum, estimateTokens } from "../ui.js";
 import { readTextFile, fileChip } from "./files.js";
+import { isAllowed } from "./policy.js";
 
 const KNOWLEDGE_TOKEN_WARN = 60_000;
 
@@ -64,6 +65,7 @@ export function openProjectEditor(project, onDone) {
     if (!p.name) { e.preventDefault(); name.focus(); return; }
     p.instructions = instr.value;
     p.model = model.value.trim();
+    if (p.model && !isAllowed(p.model)) { e.preventDefault(); toast("Model này không nằm trong danh sách được phép"); model.focus(); return; }
     put("projects", p);
     onDone?.(p);
   });
