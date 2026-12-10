@@ -2,7 +2,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { startServer, openApp, sendMessage } from "./helpers.mjs";
+import { startServer, openApp, sendMessage, syncRepo, mockSyncRepo } from "./helpers.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 let browser, server, url;
@@ -1011,4 +1011,112 @@ test("GitHub workspace: connect a repo, each turn with changes is one commit on 
   for (let i = 0; i < 50 && !g.pulls.length; i++) await page.waitForTimeout(100);
   assert.deepEqual([g.pulls[0].head, g.pulls[0].base], [branch.slice(6), "main"]);
   await page.waitForFunction(() => window.__opened === "https://github.com/acme/demo/pull/1");
+}));
+
+// ---------------- sync between devices ----------------
+
+const convsOf = (page) => page.evaluate(async () => (await import("./js/store.js")).data.convs.map((c) => ({ id: c.id, texts: Object.values(c.nodes).map((n) => n.content).join(" | "), n: Object.keys(c.nodes).length })));
+const syncFrom = (page) => page.evaluate(async () => (await import("./js/features/sync.js")).syncNow({ quiet: false }));
+async function enableSync(page, pass) {
+  await page.click("#openSettings");
+  await page.getByRole("button", { name: /Đồng bộ iPhone ↔ Mac/ }).click();
+  await page.fill('input[placeholder="ten-ban/luna-sync"]', "acme/luna-sync");
+  await page.fill('input[placeholder^="Mật khẩu đồng bộ"]', pass);
+  await page.getByRole("button", { name: /Bật đồng bộ|Lưu & đồng bộ/ }).click();
+  const out = page.locator('.sheet p[role="status"]').last();
+  await page.waitForFunction((o) => /✅|⚠️/.test(o.textContent), await out.elementHandle(), { timeout: 20000 });
+  const text = await out.textContent();
+  await page.keyboard.press("Escape"); // the sync sheet
+  await page.keyboard.press("Escape"); // Settings
+  await page.waitForFunction(() => !document.querySelector(".sheet-backdrop"));
+  return text;
+}
+
+test("sync: two devices share conversations through an encrypted private repo", async () => {
+  const g = syncRepo();
+  const A = await openApp(browser, url, { settings: { githubToken: "ghp_test", apiKey: "sk-device-a" } });
+  const B = await openApp(browser, url, { settings: { githubToken: "ghp_test", apiKey: "sk-device-b", temperature: 0.2 } });
+  try {
+    await mockSyncRepo(A.page, g);
+    await mockSyncRepo(B.page, g);
+    await sendMessage(A.page, "Xin chào từ máy A");
+    assert.match(await enableSync(A.page, "mat-khau-dong-bo"), /✅ Đã đồng bộ/);
+    // Only ciphertext in the repo: no message text, no API key.
+    const files = g.read();
+    assert.ok(files["v1/meta.json"] && files["v1/index.bin"]);
+    assert.ok(Object.keys(files).filter((f) => f.startsWith("v1/d/")).length >= 2);
+    for (const [f, bytes] of Object.entries(files)) {
+      const s = bytes.toString("latin1");
+      assert.doesNotMatch(s, /Xin chào|máy A|sk-device|ghp_test|mat-khau/, f);
+    }
+
+    // B with the wrong password: refused, nothing changes.
+    assert.match(await enableSync(B.page, "sai-mat-khau-roi"), /Sai mật khẩu đồng bộ/);
+    assert.match(await enableSync(B.page, "mat-khau-dong-bo"), /✅ Đã đồng bộ: nhận [1-9]/);
+    assert.match((await convsOf(B.page)).map((c) => c.texts).join(), /Xin chào từ máy A/);
+    await B.page.waitForFunction(() => /Xin chào|Tiêu đề/.test(document.querySelector("#sbBody").textContent));
+    // Keys stay per device unless asked; shared settings follow the first device.
+    const bs = await B.page.evaluate(async () => { const { settings } = await import("./js/state.js"); return { apiKey: settings.apiKey, temperature: settings.temperature }; });
+    assert.equal(bs.apiKey, "sk-device-b");
+    assert.notEqual(bs.temperature, 0.2);
+
+    // B starts its own conversation; A gets it.
+    await B.page.click("#newChat");
+    await sendMessage(B.page, "Câu hỏi từ máy B");
+    await syncFrom(B.page);
+    await syncFrom(A.page);
+    assert.match((await convsOf(A.page)).map((c) => c.texts).join(), /Câu hỏi từ máy B/);
+
+    // Both answer in the same conversation before syncing: both answers are kept (two branches).
+    const first = (await convsOf(A.page)).find((c) => /máy A/.test(c.texts)).id;
+    for (const [P, text] of [[A.page, "Tiếp tục ở A"], [B.page, "Tiếp tục ở B"]]) {
+      await P.evaluate(async (id) => (await import("./js/chat.js")).openConv(id), first);
+      await sendMessage(P, text);
+      await P.waitForFunction((t) => [...document.querySelectorAll(".msg.user")].some((m) => m.textContent.includes(t)), text);
+    }
+    g.race = 1; // and another device pushes in the middle of A's sync
+    await syncFrom(A.page);
+    await syncFrom(B.page);
+    await syncFrom(A.page);
+    const a1 = (await convsOf(A.page)).find((c) => c.id === first), b1 = (await convsOf(B.page)).find((c) => c.id === first);
+    assert.ok(/Tiếp tục ở A/.test(a1.texts) && /Tiếp tục ở B/.test(a1.texts), a1.texts);
+    assert.equal(a1.n, b1.n);
+
+    // Deleting on one device deletes on the other.
+    const second = (await convsOf(A.page)).find((c) => /máy B/.test(c.texts)).id;
+    await A.page.evaluate(async (id) => (await import("./js/store.js")).remove("convs", id), second);
+    await syncFrom(A.page);
+    await syncFrom(B.page);
+    assert.ok(!(await convsOf(B.page)).some((c) => c.id === second));
+
+    // A scheduled task made on A runs only on A.
+    const tid = await A.page.evaluate(async () => {
+      const { put } = await import("./js/store.js");
+      const { deviceId } = await import("./js/features/sync.js");
+      const t = { id: "t-sync", name: "Bản tin", prompt: "x", schedule: { kind: "daily", time: "08:00" }, enabled: true, device: deviceId(), created: Date.now() };
+      put("tasks", t);
+      return t.id;
+    });
+    await syncFrom(A.page);
+    await syncFrom(B.page);
+    const runs = await B.page.evaluate(async (id) => { const { data } = await import("./js/store.js"); const { runsHere } = await import("./js/features/sync.js"); const t = data.tasks.find((x) => x.id === id); return t && runsHere(t); }, tid);
+    assert.equal(runs, false);
+    assert.deepEqual(A.errors, []);
+    assert.deepEqual(B.errors, []);
+  } finally {
+    await A.ctx.close();
+    await B.ctx.close();
+  }
+});
+
+test("sync: create a private repo from Settings", () => withApp({ settings: { githubToken: "ghp_test" } }, async ({ page }) => {
+  const g = syncRepo();
+  await mockSyncRepo(page, g);
+  await page.click("#openSettings");
+  await page.getByRole("button", { name: /Đồng bộ iPhone ↔ Mac/ }).click();
+  await page.fill('input[placeholder="ten-ban/luna-sync"]', "luna-du-lieu");
+  await page.getByRole("button", { name: /Tạo repo riêng tư/ }).click();
+  await page.waitForFunction(() => /Đã tạo repo riêng tư/.test(document.querySelector('.sheet p[role="status"]').textContent));
+  assert.equal(await page.inputValue('input[placeholder="ten-ban/luna-sync"]'), "tester/luna-du-lieu");
+  assert.deepEqual(g.created.map((c) => [c.name, c.private]), [["luna-du-lieu", true]]);
 }));

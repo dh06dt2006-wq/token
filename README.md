@@ -132,6 +132,27 @@ không cần App Store — mở bằng trình duyệt rồi "Thêm vào màn hì
 - Mac: biểu tượng **thanh menu**, phím tắt toàn hệ thống **⌥Space** để hỏi nhanh, ⌘N, ⌘, ; mở cùng máy.
 - Link `fptchat-app://ask?q=...&send=1` để mở app với câu hỏi (dùng trong Phím tắt / Shortcuts).
 
+## Đồng bộ iPhone ↔ Mac 🔄
+
+Dùng chung lịch sử trò chuyện, dự án, tác vụ lên lịch, bộ nhớ, prompt, phong cách, kỹ năng, máy chủ MCP, workspace GitHub và cài đặt chung giữa các máy qua **một repo GitHub riêng tư của bạn**. Không cần máy chủ trung gian.
+
+1. Tạo một GitHub token *fine-grained* có quyền **Contents: Read and write**. Nếu muốn Luna tự tạo repo, thêm quyền **Administration: Read and write**. Nhập token ở Cài đặt → Công cụ → GitHub token trên **từng** máy.
+2. Trên máy thứ nhất:
+   1. Mở Cài đặt → **🔄 Đồng bộ iPhone ↔ Mac…**.
+   2. Bấm **+ Tạo repo riêng tư mới**, hoặc tự tạo một repo Private trống tại github.com/new rồi nhập `owner/tên-repo`.
+   3. Đặt **mật khẩu đồng bộ** (ít nhất 8 ký tự).
+   4. Bấm **Bật đồng bộ**.
+3. Trên máy kia: nhập đúng repo đó và **cùng mật khẩu**, rồi bấm **Bật đồng bộ**. Máy này nhận dữ liệu từ máy thứ nhất. Dữ liệu đang có trên nó được gộp vào, không mất.
+
+Cách hoạt động:
+- **Mã hoá:** mọi dữ liệu được mã hoá ngay trên máy trước khi đẩy lên, bằng AES-256-GCM với khoá sinh từ mật khẩu (PBKDF2, 600 000 vòng). GitHub chỉ lưu dữ liệu đã mã hoá. Nếu quên mật khẩu thì không đọc được dữ liệu trong repo, nhưng dữ liệu trên từng máy vẫn còn.
+- **Lúc đồng bộ:** khi mở app, vài giây sau mỗi thay đổi, 2 phút một lần khi app đang mở, và khi chuyển sang app khác. Cạnh nút Cài đặt hiện 🔄 khi đang đồng bộ, ⚠️ khi đồng bộ lỗi.
+- **Trả lời trên hai máy cùng lúc:** nếu cùng một cuộc trò chuyện được trả lời trên cả hai máy trước khi kịp đồng bộ, Luna giữ **cả hai** câu trả lời thành hai nhánh ‹ 1/2 ›.
+- **Xoá:** xoá trên máy này thì máy kia cũng xoá.
+- **Khoá và mật khẩu:** API key **không** được đồng bộ, trừ khi bật ô "Đồng bộ cả API key". Token GitHub và mật khẩu đồng bộ không bao giờ rời khỏi máy.
+- **Tác vụ lên lịch:** mỗi tác vụ chỉ chạy trên một máy, chọn ở mục "Chạy trên" khi sửa tác vụ, để không bị chạy hai lần.
+- **Riêng từng máy:** thư mục workspace trên máy và mật khẩu bảo vệ dữ liệu (vault) không được đồng bộ.
+
 ## Chạy thử trên máy tính
 ```bash
 python3 -m http.server 8000      # hoặc: npm start

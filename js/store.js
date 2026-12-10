@@ -19,7 +19,14 @@ const req = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result)
 let listener = null;
 let applying = false;
 export const onStoreChange = (fn) => { listener = fn; };
-const changed = (c) => { if (listener && !applying) listener(c); };
+// Other watchers (device sync): told about changes made on this device only.
+const watchers = new Set();
+export const watchStore = (fn) => { watchers.add(fn); return () => watchers.delete(fn); };
+const changed = (c) => {
+  if (applying) return;
+  listener?.(c);
+  for (const w of watchers) try { w(c); } catch (e) { console.error(e); }
+};
 
 /** A change made on another device: apply it here without echoing it back. */
 export async function applyChange(c) {

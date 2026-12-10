@@ -10,6 +10,7 @@ import { openModelSheet, updateModelLabels, loadModels } from "./js/models.js";
 import { initArtifacts } from "./js/features/artifacts.js";
 import { initScheduler } from "./js/features/scheduler.js";
 import { initBackground } from "./js/features/background.js";
+import { initSync } from "./js/features/sync.js";
 import { initWorkspace } from "./js/features/workspace.js";
 import { initSkills } from "./js/features/skills.js";
 import { initRemote } from "./js/features/remote.js";
@@ -55,6 +56,7 @@ async function boot() {
   renderSidebar();
   initScheduler();
   initBackground();
+  initSync();
   initWorkspace();
   initSkills();
   initRemote();

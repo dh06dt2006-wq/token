@@ -29,6 +29,11 @@ export const settings = Object.assign(
     subagentMax: 3, // how many run at the same time (1–6)
     subagentModel: "", // model for subagents ("" = the chat's model)
     tavilyKey: "",
+    // Sync between devices through a private GitHub repo (features/sync.js)
+    syncOn: false,
+    syncRepo: "", // "owner/repo"
+    syncPass: "", // encryption password (secret)
+    syncKeys: false, // also sync API keys (encrypted)
     githubToken: "", // GitHub personal access token for GitHub workspaces (secret)
     fetchProxy: "",
     imageModel: "",
@@ -58,22 +63,26 @@ export function saveSettings() {
     native("setSecret", { name: "apiKey", value: settings.apiKey }).catch(() => {});
     native("setSecret", { name: "tavilyKey", value: settings.tavilyKey }).catch(() => {});
     native("setSecret", { name: "githubToken", value: settings.githubToken || "" }).catch(() => {});
+    native("setSecret", { name: "syncPass", value: settings.syncPass || "" }).catch(() => {});
     native("setSecret", { name: "providerKeys", value: JSON.stringify(settings.providerKeys || {}) }).catch(() => {});
     delete copy.apiKey;
     delete copy.tavilyKey;
     delete copy.githubToken;
+    delete copy.syncPass;
     delete copy.providerKeys;
     const providers = (settings.providers || []).map(({ id, name, baseUrl, kind, enabled }) => ({ id, name, baseUrl, kind, enabled: enabled !== false }));
     native("syncConfig", { baseUrl: settings.baseUrl, lockOn: settings.lockOn, haptics: settings.haptics, allowedModels: settings.allowedModels || [], providers, providersJSON: JSON.stringify(providers) }).catch(() => {});
   } else if (vaultOn() && unlocked()) {
     // Web version with a data password: API keys are stored encrypted, not in plain localStorage.
-    saveSecrets({ apiKey: settings.apiKey, tavilyKey: settings.tavilyKey, githubToken: settings.githubToken || "", providerKeys: settings.providerKeys || {} });
+    saveSecrets({ apiKey: settings.apiKey, tavilyKey: settings.tavilyKey, githubToken: settings.githubToken || "", syncPass: settings.syncPass || "", providerKeys: settings.providerKeys || {} });
     delete copy.apiKey;
     delete copy.tavilyKey;
     delete copy.githubToken;
+    delete copy.syncPass;
     delete copy.providerKeys;
   }
   localStorage.setItem(KEY, JSON.stringify(copy));
+  document.dispatchEvent(new Event("settings-saved"));
 }
 
 /** In the native app, load secrets from the Keychain (migrating any old localStorage copy). */
@@ -82,7 +91,7 @@ export async function loadSecrets() {
     if (vaultOn() && unlocked()) Object.assign(settings, Object.fromEntries(Object.entries(await loadSecretsFromVault()).filter(([, v]) => v)));
     return;
   }
-  for (const name of ["apiKey", "tavilyKey", "githubToken"]) {
+  for (const name of ["apiKey", "tavilyKey", "githubToken", "syncPass"]) {
     const v = await native("getSecret", { name }).catch(() => null);
     if (v) settings[name] = v;
   }

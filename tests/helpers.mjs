@@ -297,3 +297,55 @@ export async function sendMessage(page, text) {
   await page.click("#sendBtn");
   await page.waitForFunction(() => !document.querySelector("#sendBtn").classList.contains("stop") && document.querySelectorAll(".msg.assistant .content").length > 0, null, { timeout: 10000 });
 }
+
+/** A private, initially empty GitHub repo acme/luna-sync shared by every page given the same `repo` object (two "devices"). */
+export function syncRepo() {
+  let n = 0;
+  return { n: () => (++n).toString(16).padStart(40, "s"), refs: {}, commits: {}, trees: {}, blobs: {}, calls: [], race: 0, created: [] };
+}
+export function mockSyncRepo(page, g) {
+  const json = (r, status, j) => r.fulfill({ status, json: j });
+  const files = (sha) => g.trees[g.commits[sha].tree];
+  g.read = () => { const h = g.refs.main; return h ? Object.fromEntries(files(h).map((e) => [e.path, Buffer.from(g.blobs[e.sha], "base64")])) : {}; };
+  return page.route("**/api.github.com/**", async (r) => {
+    const req = r.request();
+    const p = new URL(req.url()).pathname;
+    const method = req.method();
+    const body = req.postData() ? JSON.parse(req.postData()) : null;
+    if (p === "/user/repos" && method === "POST") { g.created.push(body); return json(r, 201, { full_name: "tester/" + body.name, private: body.private }); }
+    const m = /^\/repos\/acme\/luna-sync(\/.*)?$/.exec(p);
+    if (!m) return r.fallback();
+    g.calls.push({ method, path: p });
+    if (req.headers().authorization !== "Bearer ghp_test") return json(r, 401, { message: "Bad credentials" });
+    const rest = m[1] || "";
+    let x;
+    if (!rest) return json(r, 200, { default_branch: "main", private: true, permissions: { push: true } });
+    if (rest === "/git/ref/heads/main") return g.refs.main ? json(r, 200, { object: { sha: g.refs.main } }) : json(r, 409, { message: "Git Repository is empty." });
+    if (rest === "/contents/v1/meta.json" && method === "PUT") {
+      if (g.refs.main) return json(r, 422, { message: "sha wasn't supplied" });
+      const b = g.n(); g.blobs[b] = body.content;
+      const t = g.n(); g.trees[t] = [{ path: "v1/meta.json", type: "blob", sha: b }];
+      const c = g.n(); g.commits[c] = { tree: t, parents: [] };
+      g.refs.main = c;
+      return json(r, 201, { commit: { sha: c } });
+    }
+    if ((x = /^\/git\/commits\/(\w+)$/.exec(rest))) return json(r, 200, { sha: x[1], tree: { sha: g.commits[x[1]].tree } });
+    if ((x = /^\/git\/trees\/(\w+)$/.exec(rest))) return json(r, 200, { sha: x[1], tree: g.trees[x[1]], truncated: false });
+    if ((x = /^\/git\/blobs\/(\w+)$/.exec(rest))) return json(r, 200, { sha: x[1], content: g.blobs[x[1]], encoding: "base64" });
+    if (rest === "/git/blobs" && method === "POST") { const s = g.n(); g.blobs[s] = body.content; return json(r, 201, { sha: s }); }
+    if (rest === "/git/trees" && method === "POST") {
+      const merged = new Map((g.trees[body.base_tree] || []).map((e) => [e.path, e]));
+      for (const e of body.tree) if (e.sha === null) merged.delete(e.path); else merged.set(e.path, { path: e.path, type: "blob", sha: e.sha });
+      const s = g.n(); g.trees[s] = [...merged.values()]; return json(r, 201, { sha: s });
+    }
+    if (rest === "/git/commits" && method === "POST") { const s = g.n(); g.commits[s] = { tree: body.tree, parents: body.parents, message: body.message }; return json(r, 201, { sha: s }); }
+    if (rest === "/git/refs/heads/main" && method === "PATCH") {
+      // Another device pushed just before: GitHub refuses the non-fast-forward update.
+      if (g.race) { g.race--; const s = g.n(); g.commits[s] = { tree: g.commits[g.refs.main].tree, parents: [g.refs.main], message: "other" }; g.refs.main = s; }
+      if (body.force || g.commits[body.sha].parents[0] !== g.refs.main) return json(r, 422, { message: "Update is not a fast forward" });
+      g.refs.main = body.sha;
+      return json(r, 200, { object: { sha: body.sha } });
+    }
+    return json(r, 404, { message: "Not Found" });
+  });
+}

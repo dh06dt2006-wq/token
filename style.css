@@ -505,3 +505,7 @@ button.tag.on { background: color-mix(in srgb, var(--accent) 16%, transparent); 
 .source-list .list-row .grow { flex: 1; min-width: 160px; overflow-wrap: anywhere; }
 .list-row.off { opacity: .55; }
 .source-list .err { background: none; border: 0; padding: 2px 0 0; font-size: 12.5px; }
+.sync-badge { margin-left: auto; font-size: .85em; }
+.sync-badge.spin { display: inline-block; animation: syncspin 1.2s linear infinite; }
+@keyframes syncspin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .sync-badge.spin { animation: none; } }

@@ -11,6 +11,7 @@ import { el, uid, openSheet, toast, fmtTime, ICON } from "../ui.js";
 import { newConv, addNode } from "../tree.js";
 import { composeSystem } from "../agent.js";
 import { isAllowed } from "./policy.js";
+import { deviceId, deviceName, runsHere, syncEnabled, syncStatus } from "./sync.js";
 
 const WEEKDAYS = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
 const HOUR = 3600_000;
@@ -127,14 +128,14 @@ export async function runTask(task) {
 export async function runDue() {
   if (!settings.apiKey) return;
   const now = Date.now();
-  for (const t of data.tasks) if (t.enabled && t.nextRunAt && t.nextRunAt <= now) await runTask(t);
+  for (const t of data.tasks) if (t.enabled && runsHere(t) && t.nextRunAt && t.nextRunAt <= now) await runTask(t);
 }
 
 // ---------- native background runner ----------
 
 export function syncNative() {
   if (!NATIVE) return;
-  const tasks = data.tasks.filter((t) => t.enabled).map((t) => {
+  const tasks = data.tasks.filter((t) => t.enabled && runsHere(t)).map((t) => {
     const conv = findConv(t.convId) || { projectId: t.projectId };
     return {
       id: t.id,
@@ -178,6 +179,8 @@ export function initScheduler() {
     setInterval(takeNativeResults, 20_000);
     onNative("taskResults", takeNativeResults);
     document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && takeNativeResults());
+    // Tasks that arrived from another device (sync): hand the native runner the new list.
+    document.addEventListener("tasks-change", syncNative);
   } else {
     setTimeout(runDue, 3000);
     setInterval(runDue, 30_000);
@@ -207,7 +210,7 @@ export function setEnabled(task, on) {
 function blankTask() {
   const d = new Date(Date.now() + HOUR);
   return {
-    id: uid(), name: "", prompt: "", model: "", projectId: null, enabled: true, created: Date.now(), runs: [],
+    id: uid(), name: "", prompt: "", model: "", projectId: null, enabled: true, created: Date.now(), runs: [], device: deviceId(),
     schedule: { type: "daily", time: "08:00", date: d.toISOString().slice(0, 10), days: [1, 2, 3, 4, 5], hours: 6 },
   };
 }
@@ -247,6 +250,10 @@ export function openTaskEditor(task, onDone) {
   const model = el("input", { class: "field", list: "modelDatalist", value: t.model, placeholder: `(mặc định: ${settings.model || "model đang chọn"})` });
   const project = el("select", { class: "field" }, el("option", { value: "", text: "(không)" }),
     ...data.projects.map((p) => el("option", { value: p.id, text: p.name, selected: p.id === t.projectId })));
+  // Synced devices: only one of them runs the task, so it is not run twice.
+  const devices = { ...syncStatus().devices, [deviceId()]: { name: deviceName() + " (máy này)" } };
+  const runOn = (syncEnabled() || (t.device && t.device !== deviceId())) && el("select", { class: "field" },
+    ...Object.entries(devices).map(([id, d]) => el("option", { value: id, text: d.name + (id !== deviceId() && d.name === deviceName() ? ` (${id.slice(-4)})` : ""), selected: (t.device || deviceId()) === id })));
   const rowTime = el("label", {}, "Giờ chạy", time);
   const rowDate = el("label", {}, "Ngày", date);
   const rowHours = el("label", {}, "Chu kỳ (giờ)", hours);
@@ -271,6 +278,7 @@ export function openTaskEditor(task, onDone) {
     el("label", {}, "Yêu cầu gửi cho AI", prompt),
     el("label", {}, "Lặp lại", type), rowTime, rowDate, rowHours, rowDays,
     el("div", { class: "grid2" }, el("label", {}, "Model", model), el("label", {}, "Dự án", project)),
+    runOn && el("label", {}, "Chạy trên", runOn, el("small", { class: "muted", text: "Các máy đồng bộ với nhau đều thấy tác vụ, nhưng chỉ máy này chạy nó." })),
     notifyRow,
     el("p", { class: "muted small", text: platformNote() }),
     el("div", { class: "row" },
@@ -279,7 +287,7 @@ export function openTaskEditor(task, onDone) {
   form.addEventListener("submit", async (e) => {
     if (!name.value.trim() || !prompt.value.trim()) { e.preventDefault(); toast("Cần nhập tên và yêu cầu"); return; }
     if (model.value.trim() && !isAllowed(model.value.trim())) { e.preventDefault(); toast("Model này không nằm trong danh sách được phép"); return; }
-    Object.assign(t, { name: name.value.trim(), prompt: prompt.value.trim(), model: model.value.trim(), projectId: project.value || null });
+    Object.assign(t, { name: name.value.trim(), prompt: prompt.value.trim(), model: model.value.trim(), projectId: project.value || null, device: runOn ? runOn.value : t.device || deviceId() });
     t.schedule = { type: type.value, time: time.value || "08:00", date: date.value, hours: Number(hours.value) || 1, days: [...days.querySelectorAll("input:checked")].map((i) => +i.value) };
     if (!task) t.enabled = true;
     if (t.schedule.type === "once" && new Date(`${t.schedule.date}T${t.schedule.time}`).getTime() < Date.now() - 60_000) {
