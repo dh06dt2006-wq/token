@@ -968,7 +968,8 @@ test("GitHub workspace: connect a repo, each turn with changes is one commit on 
 
   // Turn 2: reading sees the branch; no change → no commit.
   msg = await turn(call("ws_read_file", { path: "src/app.js" }));
-  assert.match(await msg.innerText(), /DONE this/);
+  // The finished answer can be re-rendered once more (after-turn work): wait for its text.
+  await page.waitForFunction(() => /DONE this/.test([...document.querySelectorAll(".msg.assistant")].at(-1)?.textContent || ""), null, { timeout: 10000 });
   assert.equal(await msg.locator(".commit-line").count(), 0);
   assert.equal(g.refs[branch], c1);
 
@@ -979,7 +980,7 @@ test("GitHub workspace: connect a repo, each turn with changes is one commit on 
   assert.deepEqual(g.commits[c2].parents, [c1]);
   assert.equal(g.text(c2, "docs/new.md"), "Mới");
   msg = await turn(call("ws_list_files", { path: ".", recursive: true }));
-  assert.match(await msg.innerText(), /docs\/new\.md/);
+  await page.waitForFunction(() => /docs\/new\.md/.test([...document.querySelectorAll(".msg.assistant")].at(-1)?.textContent || ""), null, { timeout: 10000 });
 
   // Commit refused → explained, changes kept, retried from the workspace menu.
   g.failCommit = 1;
