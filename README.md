@@ -118,6 +118,12 @@ không cần App Store — mở bằng trình duyệt rồi "Thêm vào màn hì
   - **Mac**: chạy đúng giờ khi app đang mở, kể cả chỉ còn biểu tượng trên thanh menu.
   - **iPhone**: iOS không cho chạy đúng giờ trong nền. App báo thông báo đúng giờ, chạy nền khi iOS cho phép, và chạy ngay khi bạn mở app.
 
+**Chạy nền trên iPhone** (Cài đặt → Công cụ → "Tiếp tục trả lời khi Luna chạy nền", mặc định bật)
+- Khoá máy hay chuyển sang app khác trong lúc Luna đang trả lời: câu trả lời vẫn chạy tiếp đến xong (cả công cụ, subagent, nghiên cứu sâu, tự commit GitHub) và báo **thông báo** "Luna đã trả lời xong".
+- Cách làm: chỉ trong lúc đang trả lời, Luna phát một âm thanh im lặng (trộn với nhạc của bạn, không ngắt, không hiện trên màn hình khoá) để iOS không dừng app; trả lời xong là tắt. Tốn pin hơn một chút trong lúc chờ.
+- Dự phòng: nếu iOS vẫn sắp dừng app (ví dụ cuộc gọi chiếm âm thanh), phần còn lại của câu trả lời được chuyển cho iOS tải nốt ở nền — kể cả khi app đã bị đóng. Mở lại Luna là câu trả lời đầy đủ hiện ra. Các bước công cụ chưa chạy thì phải Tạo lại.
+- Cách giữ app chạy bằng âm thanh dùng tốt khi tự build bằng Xcode; App Store/TestFlight thường không duyệt cách này. Sau khi cập nhật, chạy lại `cd apple && ./setup.sh` (project có thêm quyền chạy nền "audio").
+
 **Riêng app iOS / macOS**
 - Gọi API trực tiếp từ Swift: **không bị CORS**, không cần proxy, đọc được mọi trang web.
 - API key lưu trong **Keychain**. Tuỳ chọn **khoá bằng Face ID / Touch ID**.

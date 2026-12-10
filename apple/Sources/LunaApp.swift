@@ -6,7 +6,16 @@ import UIKit
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        Handoff.shared.attach() // pick up answers iOS finished while we were not running
         return true
+    }
+
+    /// iOS finished a background transfer (an answer handed over by Handoff) and woke us for it.
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+                     completionHandler: @escaping () -> Void) {
+        guard identifier == Handoff.sessionID else { return completionHandler() }
+        Handoff.shared.backgroundCompletion = completionHandler
+        Handoff.shared.attach()
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,

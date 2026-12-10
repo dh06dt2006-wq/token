@@ -56,7 +56,7 @@ function streamReader(res, source) {
       if (e?.name === "AbortError") throw e;
       const why = e?.message || "Load failed";
       throw new NetworkError(`Mất kết nối giữa chừng với ${source.name} (${why}). Phần đã nhận được giữ lại — bấm Tiếp tục hoặc Tạo lại.` +
-        (PLATFORM === "ios" ? " Trên iPhone, giữ Luna mở trong lúc chờ: khoá màn hình hoặc chuyển app có thể làm ngắt kết nối." : ""));
+        (PLATFORM === "ios" ? " Trên iPhone, bật “Tiếp tục trả lời khi Luna chạy nền” trong Cài đặt → Công cụ để khoá màn hình hoặc chuyển app không làm ngắt câu trả lời." : ""));
     }
   };
 }
@@ -111,7 +111,9 @@ export async function listModels(source = sources()[0]) {
  * One chat completion. Streams by default and calls onUpdate(result) as tokens arrive.
  * Resolves to { content, reasoning, toolCalls, finish, usage, firstTokenMs }.
  */
-export async function complete({ model, messages, tools, toolChoice, stream = true, signal, onUpdate, maxTokens, temperature }) {
+export async function complete({ model, messages, tools, toolChoice, stream = true, signal, onUpdate, maxTokens, temperature, turn }) {
+  // iPhone app: tag answer requests so the native proxy can hand the rest to iOS if it suspends us.
+  const turnHeader = turn && NATIVE && PLATFORM === "ios" ? { "X-Luna-Turn": `${turn.conv}/${turn.node}` } : {};
   // Last line of defence for the model list and the usage limit, whatever path got here.
   assertAllowed(model);
   checkQuota();
@@ -120,7 +122,7 @@ export async function complete({ model, messages, tools, toolChoice, stream = tr
   const t0 = performance.now();
   if (source.kind === "anthropic") {
     const { body, headers } = toAnthropic({ model: id, messages, tools, toolChoice, stream, maxTokens: mt });
-    const res = await ensureOk(await sourceFetch(source, "/messages", { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body), signal }));
+    const res = await ensureOk(await sourceFetch(source, "/messages", { method: "POST", headers: { "Content-Type": "application/json", ...headers, ...turnHeader }, body: JSON.stringify(body), signal }));
     const sse = (res.headers.get("content-type") || "").includes("event-stream") && res.body;
     const out = sse
       ? await readAnthropicStream(res, { content: "", reasoning: "", toolCalls: [], finish: null, usage: null, firstTokenMs: null }, t0, onUpdate, streamReader(res, source))
@@ -136,7 +138,7 @@ export async function complete({ model, messages, tools, toolChoice, stream = tr
   const res = await ensureOk(
     await sourceFetch(source, "/chat/completions", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...turnHeader },
       body: JSON.stringify(body),
       signal,
     })

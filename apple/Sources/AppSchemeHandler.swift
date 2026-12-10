@@ -31,18 +31,31 @@ final class AppSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionDataDelega
     /// Extra run time asked from iOS per proxy request, so an answer that is still streaming is not
     /// cut off the moment the user locks the phone or switches apps.
     private var backgroundTasks: [Int: UIBackgroundTaskIdentifier] = [:]
+    /// Answer requests (tagged X-Luna-Turn by the page): what was asked and what came back so far,
+    /// so the rest can be handed to iOS (Handoff) if we are about to be suspended mid-answer.
+    private var turns: [Int: (task: URLSessionDataTask, request: URLRequest, turn: String)] = [:]
+    private var received: [Int: Data] = [:]
     #endif
 
     private func keepAlive(_ id: Int) {
         #if os(iOS)
         backgroundTasks[id] = UIApplication.shared.beginBackgroundTask(withName: "luna.stream") { [weak self] in
-            self?.release(id) // time is up: iOS will suspend us; the page then reports the cut connection
+            // Time is up: iOS will suspend us. If this is an answer, let iOS fetch the rest of it;
+            // either way the page then reports the cut connection.
+            guard let self else { return }
+            if let t = self.turns[id] {
+                Handoff.shared.start(request: t.request, received: self.received[id] ?? Data(), turn: t.turn)
+                t.task.cancel()
+            }
+            self.release(id)
         }
         #endif
     }
 
     private func release(_ id: Int) {
         #if os(iOS)
+        turns.removeValue(forKey: id)
+        received.removeValue(forKey: id)
         if let bg = backgroundTasks.removeValue(forKey: id), bg != .invalid { UIApplication.shared.endBackgroundTask(bg) }
         #endif
     }
@@ -145,6 +158,12 @@ final class AppSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionDataDelega
         let dataTask = session.dataTask(with: req)
         sessionTaskFor[ObjectIdentifier(task)] = dataTask
         schemeTaskFor[dataTask.taskIdentifier] = task
+        #if os(iOS)
+        // Not forwarded to the API (not in the list above): only tells us which answer this is.
+        if let turn = original.value(forHTTPHeaderField: "X-Luna-Turn"), req.httpBody != nil {
+            turns[dataTask.taskIdentifier] = (dataTask, req, turn)
+        }
+        #endif
         keepAlive(dataTask.taskIdentifier)
         dataTask.resume()
     }
@@ -172,6 +191,9 @@ final class AppSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionDataDelega
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         schemeTaskFor[dataTask.taskIdentifier]?.didReceive(data)
+        #if os(iOS)
+        if turns[dataTask.taskIdentifier] != nil { received[dataTask.taskIdentifier, default: Data()].append(data) }
+        #endif
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {

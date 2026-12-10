@@ -19,6 +19,7 @@ import { openModelSheet, updateModelLabels, visibleModels } from "./models.js";
 import { findWorkspace } from "./features/workspace.js";
 import { REMOTE } from "./remote-env.js";
 import { modelLabel } from "./providers.js";
+import { holdAwake, notifyIfHidden } from "./features/background.js";
 
 const els = new Map(); // node id -> message element (for streaming repaints)
 const emit = (name) => document.dispatchEvent(new Event(name));
@@ -292,26 +293,37 @@ async function continueNode(conv, n) {
   const controller = new AbortController();
   state.controller = controller;
   setBusy(true);
+  const release = holdAwake();
   const messages = [...buildMessages(conv, n), { role: "user", content: "Tiếp tục chính xác từ chỗ bạn vừa dừng. Không lặp lại phần đã viết, không thêm lời dẫn." }];
   delete n.finish;
   delete n.error;
   delete n.notice;
   try {
-    await generate({ messages, model: n.model || settings.model, node: n, signal: controller.signal, onUpdate: () => schedulePaint(n), useTools: false, joiner: "" });
+    await generate({ messages, model: n.model || settings.model, node: n, signal: controller.signal, onUpdate: () => schedulePaint(n), useTools: false, joiner: "", conv });
   } catch (e) {
     if (e.name !== "AbortError") n.error = e.message;
   } finally {
     cancelPaint(n);
     state.controller = null;
     setBusy(false);
+    release();
     put("convs", conv);
     if (conv === state.current) renderMessages();
+    notifyIfHidden(conv, n);
   }
 }
 
 // ---------------- generation ----------------
 
 /** After a turn in a GitHub workspace: commit what the AI changed to the conversation's branch. */
+/** An answer iOS finished for us while Luna was suspended (features/background.js). */
+export async function finishHandoff(conv, node) {
+  const user = conv.nodes[node.parentId];
+  if (user) await afterTurn(conv, user, [node]);
+  if (conv !== state.current) conv.unread = true;
+  else renderMessages();
+}
+
 async function afterTurn(conv, userNode, nodes) {
   if (!conv.ghPending || !Object.keys(conv.ghPending).length) return;
   const target = nodes.find((n) => !n.error) || nodes[0];
@@ -344,6 +356,15 @@ function schedulePaint(n) {
 
 /** Generate one assistant reply per model under `userNode`. Returns the first reply node. */
 export async function runAssistant(conv, userNode, models = [settings.model], { background = false, runner = generate } = {}) {
+  const release = holdAwake(); // iPhone: keep running if the phone is locked meanwhile
+  try {
+    return await runAssistantInner(conv, userNode, models, { background, runner });
+  } finally {
+    release();
+  }
+}
+
+async function runAssistantInner(conv, userNode, models, { background, runner }) {
   const gid = models.length > 1 ? uid() : undefined;
   const nodes = models.map((m) => addNode(conv, userNode.id, { role: "assistant", content: "", model: m, cmpGroup: gid, cmpPending: gid ? true : undefined }));
   select(conv, nodes[0]);
@@ -388,6 +409,7 @@ export async function runAssistant(conv, userNode, models = [settings.model], { 
     haptic(nodes[0].error || nodes[0].notice ? "error" : "success");
   }
   emit("convs-change");
+  notifyIfHidden(conv, nodes[0]);
   if (conv.titleAuto && !nodes[0].error) autoTitle(conv, userNode, nodes[0]);
   return nodes[0];
 }

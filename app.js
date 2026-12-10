@@ -9,6 +9,7 @@ import { openSettings } from "./js/settings.js";
 import { openModelSheet, updateModelLabels, loadModels } from "./js/models.js";
 import { initArtifacts } from "./js/features/artifacts.js";
 import { initScheduler } from "./js/features/scheduler.js";
+import { initBackground } from "./js/features/background.js";
 import { initWorkspace } from "./js/features/workspace.js";
 import { initSkills } from "./js/features/skills.js";
 import { initRemote } from "./js/features/remote.js";
@@ -53,6 +54,7 @@ async function boot() {
   else newChat();
   renderSidebar();
   initScheduler();
+  initBackground();
   initWorkspace();
   initSkills();
   initRemote();

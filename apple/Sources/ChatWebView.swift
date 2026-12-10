@@ -49,6 +49,8 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         config.userContentController.addScriptMessageHandler(WeakReplyHandler(self), contentWorld: .page, name: "native")
         #if os(iOS)
         config.allowsInlineMediaPlayback = true
+        // The silent keep-alive sound (js/features/background.js) may start without a tap.
+        config.mediaTypesRequiringUserActionForPlayback = []
         #endif
 
         let web = WKWebView(frame: .zero, configuration: config)
@@ -168,6 +170,17 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
                     DispatchQueue.main.async { reply(nil, error.localizedDescription) }
                 }
             }
+        case "keepAwake":
+            #if os(iOS)
+            KeepAwake.set(body["on"] as? Bool ?? false)
+            #endif
+            reply(true, nil)
+        case "takeHandoffs":
+            #if os(iOS)
+            reply(Handoff.shared.take(), nil)
+            #else
+            reply([], nil)
+            #endif
         case "toggleLoginItem":
             #if os(macOS)
             reply(MacSupport.toggleLoginItem(), nil)

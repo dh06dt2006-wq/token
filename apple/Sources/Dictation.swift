@@ -96,6 +96,7 @@ final class Dictation {
         request = nil
         #if os(iOS)
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        KeepAwake.restore() // an answer may still be running in the background
         #endif
         let end = onEnd
         onEnd = nil

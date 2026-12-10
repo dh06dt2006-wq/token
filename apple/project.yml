@@ -72,7 +72,8 @@ targets:
         UIApplicationSupportsIndirectInputEvents: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
-        UIBackgroundModes: [fetch]
+        # audio: keeps an answer running while the phone is locked (silent sound, only while answering)
+        UIBackgroundModes: [fetch, audio]
         BGTaskSchedulerPermittedIdentifiers: [com.local.fptchat.refresh]
         NSPhotoLibraryUsageDescription: Chọn ảnh để gửi cho model AI.
         NSCameraUsageDescription: Chụp ảnh để gửi cho model AI.

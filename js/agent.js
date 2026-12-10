@@ -131,7 +131,7 @@ export async function generate({ messages, model, node, signal, onUpdate, useToo
     let r;
     try {
       r = await complete({
-        model, messages: convo, tools, signal, onUpdate: stream });
+        model, messages: convo, tools, signal, onUpdate: stream, turn: conv && { conv: conv.id, node: node.id } });
     } catch (e) {
       // Model / server doesn't do function calling: remember that and retry plainly.
       if (tools && e instanceof ApiError && (e.status === 400 || e.status === 422 || /tool|function/i.test(e.message))) {

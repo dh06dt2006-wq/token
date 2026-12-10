@@ -203,6 +203,45 @@ test("tool round limit: the model is made to answer from what it has instead of 
   assert.ok(!last.messages.some((m) => m.role === "tool"));
 }));
 
+test("iPhone background: an answer iOS finished while Luna was suspended is joined onto the cut-off one", () => withApp({}, async ({ page }) => {
+  await sendMessage(page, "Xin chào");
+  await page.waitForFunction(() => !document.querySelector("#sendBtn").classList.contains("stop"));
+  const r = await page.evaluate(async () => {
+    const bg = await import("/js/features/background.js");
+    const { state } = await import("/js/state.js");
+    const join = [
+      bg.joinHandoff("Mở đầu. Phần một", "Phần một hai ba", " — hết."), // page had only part of what Swift got
+      bg.joinHandoff("Mở đầu.", "", "Tiếp."),
+      bg.joinHandoff("abc", "xyz", "!"),
+    ];
+    const conv = state.current;
+    const node = Object.values(conv.nodes).find((n) => n.role === "assistant");
+    node.content = "Câu trả lời bị cắt ở giữa";
+    node.finish = "interrupted";
+    node.notice = "⚠️ Kết nối bị ngắt";
+    await bg.applyHandoffs([{ conv: conv.id, node: node.id, partial: "bị cắt ở giữa chừng", rest: " và đây là phần còn lại.", finish: "stop" }]);
+    const off = bg.holdAwake(); off(); // a no-op outside the iPhone app
+    return { join, content: node.content, finish: node.finish, notice: node.notice ?? null, handoff: node.handoff, awake: bg.keptAwake(), ios: bg.IOS_APP };
+  });
+  assert.deepEqual(r.join, ["Mở đầu. Phần một hai ba — hết.", "Mở đầu.Tiếp.", "abcxyz!"]);
+  assert.equal(r.content, "Câu trả lời bị cắt ở giữa chừng và đây là phần còn lại.");
+  assert.equal(r.finish, "stop");
+  assert.equal(r.notice, null);
+  assert.equal(r.handoff, true);
+  assert.equal(r.awake, false);
+  assert.equal(r.ios, false);
+  await page.locator(".msg.assistant .content", { hasText: "đây là phần còn lại" }).waitFor();
+  assert.equal(await page.locator(".msg.assistant .notice").count(), 0);
+}));
+
+test("iPhone background: no X-Luna-Turn header leaves the browser (it is only for the native proxy)", () => withApp({}, async ({ page }) => {
+  const seen = [];
+  page.on("request", (q) => { if (q.url().includes("/chat/completions")) seen.push(q.headers()["x-luna-turn"]); });
+  await sendMessage(page, "Xin chào");
+  await page.waitForFunction(() => !document.querySelector("#sendBtn").classList.contains("stop"));
+  assert.ok(seen.length && seen.every((h) => h === undefined));
+}));
+
 test("slash menu inserts a saved prompt", () => withApp({}, async ({ page }) => {
   await page.click("#input");
   await page.keyboard.type("/tomt");
