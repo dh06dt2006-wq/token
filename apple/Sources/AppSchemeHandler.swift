@@ -27,6 +27,13 @@ final class AppSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionDataDelega
     private var stashedBodies: [String: Data] = [:]
     /// Proxy tasks whose response headers were already sent to the page.
     private var answered: Set<Int> = []
+    /// Response bytes not yet handed to the page. URLSession delivers many small pieces; passing each
+    /// one on floods WebKit's message queue ("Too many messages … URLSchemeTaskDidReceiveData") and the
+    /// page stalls, so pieces are gathered and passed on every few milliseconds instead.
+    private var pending: [Int: Data] = [:]
+    private var flushScheduled: Set<Int> = []
+    private static let flushBytes = 64 * 1024
+    private static let flushDelay: DispatchTimeInterval = .milliseconds(30)
     #if os(iOS)
     /// Extra run time asked from iOS per proxy request, so an answer that is still streaming is not
     /// cut off the moment the user locks the phone or switches apps.
@@ -85,6 +92,7 @@ final class AppSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionDataDelega
     func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {
         if let task = sessionTaskFor.removeValue(forKey: ObjectIdentifier(urlSchemeTask)) {
             schemeTaskFor.removeValue(forKey: task.taskIdentifier)
+            dropPending(task.taskIdentifier)
             answered.remove(task.taskIdentifier)
             release(task.taskIdentifier)
             task.cancel()
@@ -190,14 +198,37 @@ final class AppSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionDataDelega
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        schemeTaskFor[dataTask.taskIdentifier]?.didReceive(data)
+        let id = dataTask.taskIdentifier
+        if schemeTaskFor[id] != nil {
+            pending[id, default: Data()].append(data)
+            if (pending[id]?.count ?? 0) >= Self.flushBytes {
+                flush(id)
+            } else if !flushScheduled.contains(id) {
+                flushScheduled.insert(id)
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.flushDelay) { [weak self] in self?.flush(id) }
+            }
+        }
         #if os(iOS)
         if turns[dataTask.taskIdentifier] != nil { received[dataTask.taskIdentifier, default: Data()].append(data) }
         #endif
     }
 
+    /// Hand the gathered bytes to the page in one message.
+    private func flush(_ id: Int) {
+        flushScheduled.remove(id)
+        guard let data = pending.removeValue(forKey: id), !data.isEmpty, let task = schemeTaskFor[id] else { return }
+        task.didReceive(data)
+    }
+
+    private func dropPending(_ id: Int) {
+        pending.removeValue(forKey: id)
+        flushScheduled.remove(id)
+    }
+
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         release(task.taskIdentifier)
+        flush(task.taskIdentifier) // the last bytes go before the end
+        dropPending(task.taskIdentifier)
         guard let schemeTask = schemeTaskFor.removeValue(forKey: task.taskIdentifier) else { return }
         sessionTaskFor.removeValue(forKey: ObjectIdentifier(schemeTask))
         let hadAnswer = answered.remove(task.taskIdentifier) != nil
@@ -205,7 +236,7 @@ final class AppSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionDataDelega
             // Before any answer, report why as an HTTP error: WebKit would only say "Load failed".
             if !hadAnswer, (error as? URLError)?.code != .cancelled {
                 let host = task.originalRequest?.url?.host ?? "API"
-                let body = ["error": ["message": "Không kết nối được tới \(host): \(error.localizedDescription)"]]
+                let body = ["error": ["message": Self.explain(error, host: host)]]
                 let data = (try? JSONSerialization.data(withJSONObject: body)) ?? Data()
                 let url = schemeTask.request.url ?? AppScheme.startURL
                 schemeTask.didReceive(HTTPURLResponse(url: url, statusCode: 502, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json; charset=utf-8"])!)
@@ -220,6 +251,18 @@ final class AppSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionDataDelega
     }
 
     // MARK: Helpers
+
+    /// Why a request failed, in words the user (and the model) can act on.
+    static func explain(_ error: Error, host: String) -> String {
+        let tls: [URLError.Code] = [.secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasUnknownRoot,
+                                    .serverCertificateNotYetValid, .serverCertificateHasBadDate, .clientCertificateRejected]
+        if let code = (error as? URLError)?.code, tls.contains(code) {
+            return "Không mở được kết nối bảo mật tới \(host): chứng chỉ của trang không hợp lệ hoặc đã bị mạng bạn đang dùng "
+                + "(tường lửa công ty/trường, Wi-Fi công cộng) thay thế — thường là mạng đang chặn trang này. "
+                + "Thử mạng khác (ví dụ 4G) hoặc hỏi quản trị mạng."
+        }
+        return "Không kết nối được tới \(host): \(error.localizedDescription)"
+    }
 
     /// https anywhere; plain http only to this device (Ollama, LM Studio).
     static func allowedTarget(_ url: URL) -> Bool {

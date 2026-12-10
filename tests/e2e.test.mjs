@@ -1121,3 +1121,13 @@ test("sync: create a private repo from Settings", () => withApp({ settings: { gi
   assert.equal(await page.inputValue('input[placeholder="ten-ban/luna-sync"]'), "tester/luna-du-lieu");
   assert.deepEqual(g.created.map((c) => [c.name, c.private]), [["luna-du-lieu", true]]);
 }));
+
+test("read web page: a connection refused by the network reaches the model with its reason", () => withApp({ settings: { fetchProxy: "https://fetch.example.test" } }, async ({ page, log }) => {
+  const why = "Không mở được kết nối bảo mật tới ginity.vn: chứng chỉ của trang không hợp lệ hoặc đã bị mạng bạn đang dùng thay thế — thường là mạng đang chặn trang này.";
+  await page.route("**/fetch.example.test/fetch**", (r) => r.fulfill({ status: 502, json: { error: { message: why } } }));
+  await sendMessage(page, `CALLTOOL ${JSON.stringify({ name: "fetch_url", args: { url: "https://ginity.vn/vi/blog/x" } })}`);
+  await page.waitForFunction(() => /Xong:/.test([...document.querySelectorAll(".msg.assistant")].at(-1)?.textContent || ""));
+  const toolMsg = log.filter((b) => b.stream).at(-1).messages.find((m) => m.role === "tool");
+  assert.match(toolMsg.content, /mạng đang chặn trang này/);
+  assert.doesNotMatch(toolMsg.content, /^\{"error":"HTTP 502"\}$/);
+}));

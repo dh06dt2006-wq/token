@@ -146,7 +146,11 @@ async function proxy(req, url) {
     }
     return new Response(res.body, { status: res.status, statusText: res.statusText, headers: out });
   } catch (e) {
-    return text(502, "Không kết nối được tới API: " + (e && e.message ? e.message : e));
+    const why = String(e && e.message ? e.message : e);
+    if (/CERT_|SSL|ERR_CERT|certificate/i.test(why + (e?.cause?.message || ""))) {
+      return text(502, `Không mở được kết nối bảo mật tới ${target.host}: chứng chỉ của trang không hợp lệ hoặc đã bị mạng bạn đang dùng (tường lửa công ty/trường, Wi-Fi công cộng) thay thế — thường là mạng đang chặn trang này. Thử mạng khác hoặc hỏi quản trị mạng.`);
+    }
+    return text(502, `Không kết nối được tới ${target.host}: ` + why);
   }
 }
 

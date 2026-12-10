@@ -76,7 +76,14 @@ async function fetchUrl(url) {
   if (NATIVE || REMOTE) res = await proxyFetch(url.replace(/^http:/i, "https:"));
   else if (settings.fetchProxy) res = await fetch(settings.fetchProxy.replace(/\/+$/, "") + "/fetch?url=" + encodeURIComponent(url));
   else res = await fetch(url); // works only for CORS-enabled sites
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) {
+    // The native proxy explains connection failures (blocked by the network, bad certificate…) in the body.
+    const body = (await res.text().catch(() => "")).trim();
+    let why = "";
+    try { why = JSON.parse(body)?.error?.message || ""; } catch {}
+    if (!why && res.status === 502 && body && body.length < 600 && !/^</.test(body)) why = body;
+    throw new Error(why || `HTTP ${res.status}` + (body && !/^</.test(body) ? `: ${body.slice(0, 200)}` : ""));
+  }
   const ct = res.headers.get("content-type") || "";
   const body = await res.text();
   if (!ct.includes("html")) return { url, text: body.slice(0, 15000) };

@@ -452,3 +452,24 @@ test("phones on Remote access use GitHub workspaces with the computer's GitHub t
   assert.equal(sources.forUrl("https://api.github.com.evil.test/x", cfg, (k) => secrets[k]), null, "only api.github.com itself");
   assert.equal(sources.resolve("model-a", cfg, (k) => secrets[k]).source.id, "main", "AI models still resolve to AI sources");
 });
+
+test("a site whose certificate is refused (network firewall) is explained, not just 'HTTP 502'", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const https = await import("node:https");
+  const dir = mkdtempSync(join(tmpdir(), "luna-cert-"));
+  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", join(dir, "k.pem"), "-out", join(dir, "c.pem"), "-days", "1", "-subj", "/CN=localhost"], { stdio: "ignore" });
+  const srv = https.createServer({ key: readFileSync(join(dir, "k.pem")), cert: readFileSync(join(dir, "c.pem")) }, (req, res) => res.end("<p>secret</p>"));
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  try {
+    const out = await page.evaluate(async (u) => {
+      const { runTool } = await import("/js/tools.js");
+      const r = await runTool("fetch_url", JSON.stringify({ url: u }), { sources: [] });
+      return typeof r === "string" ? r : JSON.stringify(r);
+    }, `https://localhost:${srv.address().port}/`);
+    assert.match(out, /Không mở được kết nối bảo mật tới localhost.*mạng đang chặn trang này/);
+    assert.doesNotMatch(out, /secret/);
+  } finally {
+    srv.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
